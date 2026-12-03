@@ -1,0 +1,340 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		FBEE61B1F4517424B7FB9264 /* BrowserSignIn.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = FB2758C804742D568C358341 /* BrowserSignIn.swift */;
+		};
+		9D890ECAF5EF04FF0D4F7CE0 /* HypermailApp.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = C32DC8ECA97E06191185FA59 /* HypermailApp.swift */;
+		};
+		6DDA895C012EC1084BFB82B1 /* HypermailWindow.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 11398ECF55088C09F8ECE85B /* HypermailWindow.swift */;
+		};
+		6CF75D9835546613C21181FE /* LocalStorage.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = F1BECE3A122BAC8CEE305910 /* LocalStorage.swift */;
+		};
+		FC9E831C2DFEF2250BEFA4B6 /* MailTheme.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 36BBAAA201D44EE2FCC4514A /* MailTheme.swift */;
+		};
+		88065A86A7CB9E6F54236C2B /* MailboxStore.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 3AB7C4580E72D89F4D08090F /* MailboxStore.swift */;
+		};
+		1F7B87249072C181753C67B0 /* SampleMailbox.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 471908B714D25C05B23C9044 /* SampleMailbox.swift */;
+		};
+		200E1246B988E501600430CA /* ThreadViews.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 57FB605A47EFBF113D78C9B2 /* ThreadViews.swift */;
+		};
+		7755DDEA5B742D1A7737072E /* GmailAPI.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 5A10D715955620D138D84D5F /* GmailAPI.swift */;
+		};
+		C77DB9BD67CEC05DAF12E598 /* GoogleOAuth.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 6D7A0C09E289E6D47723E816 /* GoogleOAuth.swift */;
+		};
+		612051F8105438D270999321 /* Mailbox.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 5817017FD841786069ADE8E6 /* Mailbox.swift */;
+		};
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		FB2758C804742D568C358341 /* BrowserSignIn.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = BrowserSignIn.swift;
+			sourceTree = "<group>";
+		};
+		C32DC8ECA97E06191185FA59 /* HypermailApp.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = HypermailApp.swift;
+			sourceTree = "<group>";
+		};
+		11398ECF55088C09F8ECE85B /* HypermailWindow.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = HypermailWindow.swift;
+			sourceTree = "<group>";
+		};
+		F1BECE3A122BAC8CEE305910 /* LocalStorage.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = LocalStorage.swift;
+			sourceTree = "<group>";
+		};
+		36BBAAA201D44EE2FCC4514A /* MailTheme.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MailTheme.swift;
+			sourceTree = "<group>";
+		};
+		3AB7C4580E72D89F4D08090F /* MailboxStore.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MailboxStore.swift;
+			sourceTree = "<group>";
+		};
+		471908B714D25C05B23C9044 /* SampleMailbox.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = SampleMailbox.swift;
+			sourceTree = "<group>";
+		};
+		57FB605A47EFBF113D78C9B2 /* ThreadViews.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ThreadViews.swift;
+			sourceTree = "<group>";
+		};
+		5A10D715955620D138D84D5F /* GmailAPI.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = GmailAPI.swift;
+			sourceTree = "<group>";
+		};
+		6D7A0C09E289E6D47723E816 /* GoogleOAuth.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = GoogleOAuth.swift;
+			sourceTree = "<group>";
+		};
+		5817017FD841786069ADE8E6 /* Mailbox.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = Mailbox.swift;
+			sourceTree = "<group>";
+		};
+		4E783A9E10D2A8ABA38CD11C /* Hypermail.app */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			path = Hypermail.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		7561BFB015D8F536760CB671 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		B28B7AF69320201D1CF206EB /* Project */ = {
+			isa = PBXGroup;
+			children = (
+				1E0A33DAD39660474CE73E59 /* Sources */,
+				FBDC4F23F93125BBEEAE800C /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		1E0A33DAD39660474CE73E59 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				415AD5B7FEA5E27153E144A9 /* Hypermail */,
+				6A89C9DD7977D7BC19E2BF77 /* HypermailCore */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		415AD5B7FEA5E27153E144A9 /* Hypermail */ = {
+			isa = PBXGroup;
+			children = (
+				FB2758C804742D568C358341 /* BrowserSignIn.swift */,
+				C32DC8ECA97E06191185FA59 /* HypermailApp.swift */,
+				11398ECF55088C09F8ECE85B /* HypermailWindow.swift */,
+				F1BECE3A122BAC8CEE305910 /* LocalStorage.swift */,
+				36BBAAA201D44EE2FCC4514A /* MailTheme.swift */,
+				3AB7C4580E72D89F4D08090F /* MailboxStore.swift */,
+				471908B714D25C05B23C9044 /* SampleMailbox.swift */,
+				57FB605A47EFBF113D78C9B2 /* ThreadViews.swift */,
+			);
+			path = Hypermail;
+			sourceTree = "<group>";
+		};
+		6A89C9DD7977D7BC19E2BF77 /* HypermailCore */ = {
+			isa = PBXGroup;
+			children = (
+				5A10D715955620D138D84D5F /* GmailAPI.swift */,
+				6D7A0C09E289E6D47723E816 /* GoogleOAuth.swift */,
+				5817017FD841786069ADE8E6 /* Mailbox.swift */,
+			);
+			path = HypermailCore;
+			sourceTree = "<group>";
+		};
+		FBDC4F23F93125BBEEAE800C /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				4E783A9E10D2A8ABA38CD11C /* Hypermail.app */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		0E8A3AD980EC179856012B7E /* Hypermail */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1329ED92EA4767251759D0DA /* Hypermail configuration list */;
+			buildPhases = (
+				F612CD2E22E187AC48B5913C /* Sources */,
+				7561BFB015D8F536760CB671 /* Frameworks */,
+				0189424A5A60FED329FA868E /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = Hypermail;
+			productName = Hypermail;
+			productReference = 4E783A9E10D2A8ABA38CD11C /* Hypermail.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		98F54143AB4E86B28C3AFEE0 /* Project object */ = {
+			isa = PBXProject;
+			attributes = { LastUpgradeCheck = 1600; };
+			buildConfigurationList = 4BA304E783CFBB9FA6E56552 /* Project configuration list */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base);
+			mainGroup = B28B7AF69320201D1CF206EB /* Project */;
+			productRefGroup = FBDC4F23F93125BBEEAE800C /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				0E8A3AD980EC179856012B7E /* Hypermail */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		0189424A5A60FED329FA868E /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		F612CD2E22E187AC48B5913C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				FBEE61B1F4517424B7FB9264 /* BrowserSignIn.swift in Sources */,
+				9D890ECAF5EF04FF0D4F7CE0 /* HypermailApp.swift in Sources */,
+				6DDA895C012EC1084BFB82B1 /* HypermailWindow.swift in Sources */,
+				6CF75D9835546613C21181FE /* LocalStorage.swift in Sources */,
+				FC9E831C2DFEF2250BEFA4B6 /* MailTheme.swift in Sources */,
+				88065A86A7CB9E6F54236C2B /* MailboxStore.swift in Sources */,
+				1F7B87249072C181753C67B0 /* SampleMailbox.swift in Sources */,
+				200E1246B988E501600430CA /* ThreadViews.swift in Sources */,
+				7755DDEA5B742D1A7737072E /* GmailAPI.swift in Sources */,
+				C77DB9BD67CEC05DAF12E598 /* GoogleOAuth.swift in Sources */,
+				612051F8105438D270999321 /* Mailbox.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		AB52CB08E0FDF02BF6C67C33 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = macosx;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				ONLY_ACTIVE_ARCH = YES;
+			};
+			name = Debug;
+		};
+		5283471FF90C511CFE244FFF /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		59E1BEE911F66DA37FEBACDC /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.hypermail.personal;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+			};
+			name = Debug;
+		};
+		F4C425279CD5DDD18FD6DC6D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				MARKETING_VERSION = 0.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.hypermail.personal;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		4BA304E783CFBB9FA6E56552 /* Project configuration list */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AB52CB08E0FDF02BF6C67C33 /* Debug */,
+				5283471FF90C511CFE244FFF /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		1329ED92EA4767251759D0DA /* Hypermail configuration list */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				59E1BEE911F66DA37FEBACDC /* Debug */,
+				F4C425279CD5DDD18FD6DC6D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 98F54143AB4E86B28C3AFEE0 /* Project object */;
+}

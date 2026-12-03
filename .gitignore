@@ -1,0 +1,7 @@
+.build/
+DerivedData/
+.DS_Store
+.swiftpm/
+xcuserdata/
+client_secret*.json
+credentials.json

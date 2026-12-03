@@ -1,0 +1,77 @@
+#if os(macOS)
+import Foundation
+#if SWIFT_PACKAGE
+import HypermailCore
+#endif
+
+enum SampleMailbox {
+    private struct Letter {
+        let sender: String
+        let subject: String
+        let text: String
+        let inbox: Bool
+        let important: Bool
+        let unread: Bool
+    }
+
+    private static let letters = [
+        Letter(sender: "Mara Chen <mara@example.com>", subject: "Studio walk-through on Thursday",
+               text: "Hi Sam,\n\nI booked the upstairs studio for Thursday at 10. Let’s use the first half hour to walk through the new layout and decide which pieces to move into the front room.\n\nI’ll bring a printed floor plan. If there’s anything you want me to measure beforehand, send it my way.\n\nMara",
+               inbox: true, important: true, unread: true),
+        Letter(sender: "Noah Ortiz <noah@example.com>", subject: "Revised workshop outline",
+               text: "I moved the hands-on exercise earlier in the agenda and left more time for questions at the end. Could you take a look at the timing before I send it to the group?",
+               inbox: true, important: true, unread: true),
+        Letter(sender: "Lena Park <lena@example.com>", subject: "Notes from our Tuesday call",
+               text: "Thanks for the call. We settled on the smaller print run and the warm white stock. I’ll send a proof on Friday. Let me know if I missed anything.",
+               inbox: true, important: true, unread: false),
+        Letter(sender: "Devon Ross <devon@example.com>", subject: "Which train should I book?",
+               text: "The 8:14 and 9:03 both get us there before noon. I’m leaning toward the later one so we have time for breakfast.",
+               inbox: true, important: true, unread: false),
+        Letter(sender: "Pia Flores <pia@example.com>", subject: "A quick favor for next week",
+               text: "Would you have twenty minutes to look over my introduction next week? I’m trying to tighten it before the reading.",
+               inbox: true, important: true, unread: false),
+        Letter(sender: "Field Notes <dispatch@example.com>", subject: "The December reading list",
+               text: "This month we’re reading about small gardens, public libraries, and furniture that gets better with age. There are six picks in this edition.",
+               inbox: true, important: false, unread: true),
+        Letter(sender: "Northline Market <orders@example.com>", subject: "Your order is ready for pickup",
+               text: "Your coffee and paper filters are ready at the front counter. We’ll hold them until Sunday evening.",
+               inbox: true, important: false, unread: true),
+        Letter(sender: "Transit Bulletin <transit@example.com>", subject: "Weekend service changes",
+               text: "The northbound platform will be closed on Saturday morning. Replacement buses depart from the east entrance every fifteen minutes.",
+               inbox: true, important: false, unread: false),
+        Letter(sender: "Owen Reed <owen@example.com>", subject: "Photos from the coast",
+               text: "I finally sorted through the photos. The late afternoon ones turned out well, especially the set from the lighthouse.",
+               inbox: true, important: false, unread: false),
+        Letter(sender: "Mara Chen <mara@example.com>", subject: "Confirmed for last Friday",
+               text: "The room is confirmed and the projector is reserved. See you there!",
+               inbox: false, important: true, unread: false)
+    ]
+
+    private static let now = Date()
+
+    static let threads: [MailThread] = letters.enumerated().map { index, letter in
+        let date = now.addingTimeInterval(-Double(index + 1) * 1720)
+        var labels = Set<String>()
+        if letter.inbox { labels.insert("INBOX") }
+        if letter.important { labels.insert("IMPORTANT") }
+        if letter.unread { labels.insert("UNREAD") }
+        let latest = MailMessage(id: "sample-message-\(index)", labels: labels, sender: letter.sender,
+                                 recipient: "sam@example.com", subject: letter.subject, date: date,
+                                 snippet: letter.text.split(whereSeparator: \.isNewline).joined(separator: " "))
+        var messages = [latest]
+        if index == 0 {
+            messages.insert(MailMessage(id: "sample-first", labels: ["SENT"], sender: "Sam <sam@example.com>",
+                                        recipient: "mara@example.com", subject: letter.subject,
+                                        date: date.addingTimeInterval(-86_400),
+                                        snippet: "Could we look at the floor plan together this week?"), at: 0)
+        }
+        return MailThread(id: "sample-thread-\(index)", messages: messages)
+    }
+
+    static var bodies: [String: String] {
+        var values = Dictionary(uniqueKeysWithValues: letters.enumerated().map { ("sample-message-\($0.offset)", $0.element.text) })
+        values["sample-first"] = "Hi Mara,\n\nCould we look at the floor plan together this week? Thursday morning would be ideal.\n\nSam"
+        return values
+    }
+}
+#endif
