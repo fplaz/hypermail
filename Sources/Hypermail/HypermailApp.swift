@@ -7,11 +7,10 @@ import HypermailCore
 @main
 @MainActor
 struct HypermailApp: App {
-    @State private var mailbox = MailboxStore()
-    @AppStorage("singleKeyShortcuts") private var singleKeyShortcuts = true
+    @State private var mailbox = MailboxStore(isSamplePreview: Bundle.main.bundleIdentifier == "com.hypermail.preview")
 
     var body: some Scene {
-        Window("Hypermail", id: "mailbox") {
+        Window(mailbox.isSamplePreview ? "Hypermail Preview" : "Hypermail", id: "mailbox") {
             HypermailWindow(store: mailbox)
                 .frame(minWidth: 680, minHeight: 520)
         }
@@ -20,11 +19,6 @@ struct HypermailApp: App {
         .defaultSize(width: 1000, height: 700)
         .commands {
             CommandMenu("Mailbox") {
-                Button("Important") { mailbox.show(.inbox(.important)) }
-                    .disabled(!mailbox.isMailboxOpen)
-                Button("Other") { mailbox.show(.inbox(.other)) }
-                    .disabled(!mailbox.isMailboxOpen)
-                Divider()
                 Button("Refresh Gmail") { Task { await mailbox.refresh() } }
                     .keyboardShortcut("r", modifiers: .command)
                     .disabled(mailbox.credentials == nil || mailbox.isSyncing)
@@ -36,8 +30,6 @@ struct HypermailApp: App {
                     .disabled(!mailbox.canPerform(.toggleUnread))
                 Button("Undo Triage") { mailbox.undo() }
                     .disabled(!mailbox.canUndo)
-                Divider()
-                Toggle("Single-Key Shortcuts", isOn: $singleKeyShortcuts)
             }
         }
     }

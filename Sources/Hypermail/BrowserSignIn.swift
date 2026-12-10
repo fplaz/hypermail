@@ -53,7 +53,8 @@ private final class LoopbackListener {
 
     func authorize(state: String, open: @escaping (URL) -> Bool) async throws -> (String, URL) {
         let parameters = NWParameters.tcp
-        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        let port: NWEndpoint.Port = 8051
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: port)
         let listener: NWListener
         do { listener = try NWListener(using: parameters) }
         catch { throw OAuthError.callbackUnavailable }
@@ -72,16 +73,16 @@ private final class LoopbackListener {
                         guard let self, self.continuation != nil else { return }
                         switch update {
                         case .ready:
-                            guard let port = self.listener?.port?.rawValue,
-                                  let redirect = URL(string: "http://127.0.0.1:\(port)\(OAuthCallback.path)")
+                            guard self.listener?.port == port,
+                                  let redirect = URL(string: "http://127.0.0.1:\(port.rawValue)\(OAuthCallback.path)")
                             else {
-                                finish(.failure(OAuthError.callbackUnavailable))
+                                self.finish(.failure(OAuthError.callbackUnavailable))
                                 return
                             }
                             self.redirect = redirect
-                            if !open(redirect) { finish(.failure(OAuthError.browserUnavailable)) }
-                        case .failed:
-                            finish(.failure(OAuthError.callbackUnavailable))
+                            if !open(redirect) { self.finish(.failure(OAuthError.browserUnavailable)) }
+                        case .failed, .waiting:
+                            self.finish(.failure(OAuthError.callbackUnavailable))
                         default: break
                         }
                     }
@@ -89,7 +90,7 @@ private final class LoopbackListener {
                 listener.newConnectionHandler = { [weak self] connection in
                     Task { @MainActor in
                         guard let self else { connection.cancel(); return }
-                        receive(connection, state: state)
+                        self.receive(connection, state: state)
                     }
                 }
                 listener.start(queue: .main)
@@ -118,19 +119,19 @@ private final class LoopbackListener {
     private func receive(_ connection: NWConnection, id: UUID, state: String, redirect: URL, data: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { [weak self] bytes, _, isComplete, error in
             Task { @MainActor in
-                guard let self, continuation != nil else { connection.cancel(); return }
+                guard let self, self.continuation != nil else { connection.cancel(); return }
                 var request = data
                 if let bytes { request.append(bytes) }
                 if request.count <= 8192, let end = request.range(of: Data("\r\n\r\n".utf8)) {
                     let headers = String(decoding: request[..<end.lowerBound], as: UTF8.self)
                     let line = headers.components(separatedBy: "\r\n").first ?? ""
-                    respond(to: OAuthCallback.parse(requestLine: line, state: state), connection: connection, id: id,
-                            redirect: redirect)
+                    self.respond(to: OAuthCallback.parse(requestLine: line, state: state), connection: connection,
+                                 id: id, redirect: redirect)
                 } else if request.count >= 8192 || isComplete || error != nil {
-                    connections.removeValue(forKey: id)
+                    self.connections.removeValue(forKey: id)
                     connection.cancel()
                 } else {
-                    receive(connection, id: id, state: state, redirect: redirect, data: request)
+                    self.receive(connection, id: id, state: state, redirect: redirect, data: request)
                 }
             }
         }

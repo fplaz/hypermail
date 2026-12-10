@@ -7,18 +7,60 @@ public struct GoogleClient: Codable, Sendable {
     public let clientID: String
     public let clientSecret: String?
 
+    private static let clientIDKey = "HYPERMAIL_GOOGLE_CLIENT_ID"
+    private static let clientSecretKey = "HYPERMAIL_GOOGLE_CLIENT_SECRET"
+
     private enum CodingKeys: String, CodingKey {
         case clientID = "client_id"
         case clientSecret = "client_secret"
+    }
+
+    private init(clientID: String, clientSecret: String?) {
+        self.clientID = clientID
+        self.clientSecret = clientSecret
+    }
+
+    public static func fromEnvironment(_ environment: [String: String]) throws -> Self? {
+        guard let id = environment[clientIDKey]?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !id.isEmpty else { return nil }
+        guard isClientID(id) else { throw OAuthError.invalidEnvironmentClient }
+        let secret = environment[clientSecretKey]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Self(clientID: id, clientSecret: secret == "" ? nil : secret)
+    }
+
+    public static func fromDotEnv(_ contents: String) throws -> Self? {
+        var values: [String: String] = [:]
+        for line in contents.split(whereSeparator: \.isNewline) {
+            let parts = line.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            guard let key = parts.first?.trimmingCharacters(in: .whitespaces),
+                  key == clientIDKey || key == clientSecretKey else { continue }
+            guard parts.count == 2 else { throw OAuthError.invalidClientConfiguration }
+            let value = parts[1].trimmingCharacters(in: .whitespaces)
+            if let quote = value.first, quote == "\"" || quote == "'" {
+                let quoted = value.dropFirst()
+                guard let end = quoted.firstIndex(of: quote) else { throw OAuthError.invalidClientConfiguration }
+                let rest = quoted[quoted.index(after: end)...].trimmingCharacters(in: .whitespaces)
+                guard rest.isEmpty || rest.hasPrefix("#") else { throw OAuthError.invalidClientConfiguration }
+                values[key] = String(quoted[..<end])
+            } else {
+                values[key] = String(value.prefix(while: { $0 != "#" }))
+            }
+        }
+        return try fromEnvironment(values)
     }
 
     public static func installed(from data: Data) throws -> Self {
         struct Configuration: Decodable { let installed: GoogleClient }
         guard data.count <= 65_536,
               let client = try? JSONDecoder().decode(Configuration.self, from: data).installed,
-              client.clientID.hasSuffix(".apps.googleusercontent.com")
-        else { throw OAuthError.invalidClient }
+              isClientID(client.clientID)
+        else { throw OAuthError.invalidClientFile }
         return client
+    }
+
+    private static func isClientID(_ id: String) -> Bool {
+        let suffix = ".apps.googleusercontent.com"
+        return id.hasSuffix(suffix) && id.count > suffix.count && !id.contains(where: \.isWhitespace)
     }
 }
 
@@ -37,12 +79,20 @@ public struct GoogleCredentials: Codable, Sendable {
 }
 
 public enum OAuthError: LocalizedError {
-    case invalidClient, badIdentity, noRefreshToken, missingPermission, invalidResponse
+    case invalidClient, invalidClientFile, invalidEnvironmentClient, invalidClientConfiguration, missingClientID, missingClientSecret
+    case badIdentity, noRefreshToken, missingPermission, invalidResponse
     case cancelled, workspacePolicy, invalidGrant, browserUnavailable, callbackUnavailable, timedOut, wrongAccount
 
     public var errorDescription: String? {
         switch self {
-        case .invalidClient: return "Choose the JSON file for a Google OAuth Desktop app client."
+        case .invalidClient: return "Check that your Google OAuth client is active and registered as a Desktop app."
+        case .invalidClientFile: return "Choose the JSON file for a Google OAuth Desktop app client."
+        case .invalidEnvironmentClient: return "Set HYPERMAIL_GOOGLE_CLIENT_ID to the client ID from your Google OAuth Desktop app."
+        case .invalidClientConfiguration: return "Use NAME=value for each Google client setting in Hypermail’s .env file."
+        case .missingClientID:
+            return "Google client ID is missing. Set HYPERMAIL_GOOGLE_CLIENT_ID in ~/Library/Application Support/Hypermail/.env and try again."
+        case .missingClientSecret:
+            return "Google requires the secret for this OAuth client. Set HYPERMAIL_GOOGLE_CLIENT_SECRET for the same client ID and try again."
         case .badIdentity: return "Hypermail couldn’t confirm the identity returned by Google."
         case .noRefreshToken: return "Google didn’t return offline access. Try connecting again."
         case .missingPermission: return "Grant Gmail access in the Google consent screen and try again."
@@ -103,7 +153,8 @@ public struct GoogleOAuth: Sendable {
         let fields = [
             "client_id": client.clientID, "redirect_uri": redirect.absoluteString,
             "response_type": "code", "scope": "openid " + Self.gmailScope, "state": state, "nonce": nonce,
-            "code_challenge_method": "S256", "code_challenge": challenge, "prompt": "consent",
+            "code_challenge_method": "S256", "code_challenge": challenge,
+            "prompt": loginHint == nil ? "select_account consent" : "consent",
             "access_type": "offline"
         ]
         components.queryItems = fields.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
@@ -158,7 +209,10 @@ public struct GoogleOAuth: Sendable {
     }
 
     private func token(client: GoogleClient, fields: [String: String]) async throws -> TokenResponse {
-        struct Failure: Decodable { let error: String }
+        struct Failure: Decodable {
+            let error: String
+            let errorDescription: String?
+        }
 
         var fields = fields
         fields["client_id"] = client.clientID
@@ -175,10 +229,14 @@ public struct GoogleOAuth: Sendable {
            let token = try? decoder.decode(TokenResponse.self, from: data), !token.accessToken.isEmpty {
             return token
         }
-        switch (try? decoder.decode(Failure.self, from: data))?.error {
+        let failure = try? decoder.decode(Failure.self, from: data)
+        let description = failure?.errorDescription?.lowercased() ?? ""
+        switch failure?.error {
         case "invalid_grant": throw OAuthError.invalidGrant
         case "invalid_client", "deleted_client": throw OAuthError.invalidClient
         case "admin_policy_enforced", "org_internal": throw OAuthError.workspacePolicy
+        case "invalid_request" where description.contains("client_secret") && description.contains("missing"):
+            throw OAuthError.missingClientSecret
         default: throw OAuthError.invalidResponse
         }
     }

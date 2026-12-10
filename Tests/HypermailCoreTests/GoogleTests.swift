@@ -6,6 +6,30 @@ import XCTest
 @testable import HypermailCore
 
 final class GoogleTests: XCTestCase {
+    func testEnvironmentUsesDesktopClientIDAndOptionalSecret() throws {
+        let id = "example.apps.googleusercontent.com"
+        XCTAssertNil(try GoogleClient.fromEnvironment(["GOOGLE_CLOUD_PROJECT": "project-name"]))
+        XCTAssertThrowsError(try GoogleClient.fromEnvironment(["HYPERMAIL_GOOGLE_CLIENT_ID": "project-name"]))
+
+        let client = try XCTUnwrap(GoogleClient.fromEnvironment(["HYPERMAIL_GOOGLE_CLIENT_ID": id]))
+        XCTAssertEqual(client.clientID, id)
+        XCTAssertNil(client.clientSecret)
+    }
+
+    func testDotEnvReadsGoogleClientSettings() throws {
+        let contents = """
+        # Hypermail Google client
+        HYPERMAIL_GOOGLE_CLIENT_ID = example.apps.googleusercontent.com # Desktop client
+        HYPERMAIL_GOOGLE_CLIENT_SECRET='test#value=1' # Keep quoted characters
+        UNRELATED_SETTING=something
+        """
+        let client = try XCTUnwrap(GoogleClient.fromDotEnv(contents))
+        XCTAssertEqual(client.clientID, "example.apps.googleusercontent.com")
+        XCTAssertEqual(client.clientSecret, "test#value=1")
+        XCTAssertNil(try GoogleClient.fromDotEnv("# HYPERMAIL_GOOGLE_CLIENT_ID=example.apps.googleusercontent.com"))
+        XCTAssertThrowsError(try GoogleClient.fromDotEnv("HYPERMAIL_GOOGLE_CLIENT_ID=\"unterminated"))
+    }
+
     func testCallbackRequiresExactPathAndOneCorrectState() {
         XCTAssertEqual(OAuthCallback.parse(requestLine: "GET /oauth/callback?code=a%2Bb&state=ready HTTP/1.1",
                                            state: "ready"), .code("a+b"))
@@ -23,7 +47,10 @@ final class GoogleTests: XCTestCase {
     }
 
     func testExchangeUsesStateAndPKCEAndValidatesGoogleIdentity() async throws {
-        let client = try GoogleClient.installed(from: Data(#"{"installed":{"client_id":"example.apps.googleusercontent.com","client_secret":"test+value"}}"#.utf8))
+        let client = try XCTUnwrap(GoogleClient.fromEnvironment([
+            "HYPERMAIL_GOOGLE_CLIENT_ID": "example.apps.googleusercontent.com",
+            "HYPERMAIL_GOOGLE_CLIENT_SECRET": "test+value"
+        ]))
         let redirect = try XCTUnwrap(URL(string: "http://127.0.0.1:8051/oauth/callback"))
         let expiry = Date().addingTimeInterval(3600).timeIntervalSince1970
         let claims = """
@@ -45,8 +72,20 @@ final class GoogleTests: XCTestCase {
         let authorize = oauth.authorizationURL(client: client, redirect: redirect, state: "test-state",
                                                nonce: "one-time", challenge: "test-challenge")
         let query = URLComponents(url: authorize, resolvingAgainstBaseURL: false)?.queryItems
+        XCTAssertEqual(authorize.host, "accounts.google.com")
+        XCTAssertEqual(query?.first { $0.name == "client_id" }?.value, client.clientID)
+        XCTAssertNil(query?.first { $0.name == "client_secret" })
+        XCTAssertEqual(query?.first { $0.name == "redirect_uri" }?.value, redirect.absoluteString)
+        XCTAssertEqual(query?.first { $0.name == "scope" }?.value, "openid https://www.googleapis.com/auth/gmail.modify")
+        XCTAssertEqual(query?.first { $0.name == "access_type" }?.value, "offline")
+        XCTAssertEqual(query?.first { $0.name == "prompt" }?.value, "select_account consent")
         XCTAssertEqual(query?.first { $0.name == "state" }?.value, "test-state")
         XCTAssertEqual(query?.first { $0.name == "code_challenge_method" }?.value, "S256")
+        let reconnect = oauth.authorizationURL(client: client, redirect: redirect, state: "test-state",
+                                               nonce: "one-time", challenge: "test-challenge", loginHint: "me+mail@example.com")
+        let reconnectQuery = URLComponents(url: reconnect, resolvingAgainstBaseURL: false)?.queryItems
+        XCTAssertEqual(reconnectQuery?.first { $0.name == "prompt" }?.value, "consent")
+        XCTAssertEqual(reconnectQuery?.first { $0.name == "login_hint" }?.value, "me+mail@example.com")
         let token = try await oauth.exchange(client: client, code: "once", redirect: redirect,
                                              verifier: "test-verifier", nonce: "one-time")
         XCTAssertEqual(token.subject, "stable-id")
@@ -56,6 +95,42 @@ final class GoogleTests: XCTestCase {
                                          verifier: "test-verifier", nonce: "wrong-nonce")
             XCTFail("An ID token with the wrong nonce was accepted.")
         } catch OAuthError.badIdentity {
+            // Expected.
+        }
+    }
+
+    func testExchangeReportsMissingClientSecret() async throws {
+        let client = try XCTUnwrap(GoogleClient.fromEnvironment([
+            "HYPERMAIL_GOOGLE_CLIENT_ID": "example.apps.googleusercontent.com"
+        ]))
+        let redirect = try XCTUnwrap(URL(string: "http://127.0.0.1:8051/oauth/callback"))
+        let oauth = GoogleOAuth(transport: HTTPTransport { request in
+            try Self.response(request, json: #"{"error":"invalid_request","error_description":"client_secret is missing."}"#,
+                              status: 400)
+        })
+        do {
+            _ = try await oauth.exchange(client: client, code: "once", redirect: redirect,
+                                         verifier: "test-verifier", nonce: "one-time")
+            XCTFail("Sign-in succeeded without the client secret Google required.")
+        } catch OAuthError.missingClientSecret {
+            // Expected.
+        }
+    }
+
+    func testExchangeRejectsConsentWithoutGmailModify() async throws {
+        let client = try GoogleClient.installed(from: Data(#"{"installed":{"client_id":"example.apps.googleusercontent.com"}}"#.utf8))
+        let redirect = try XCTUnwrap(URL(string: "http://127.0.0.1:8051/oauth/callback"))
+        let oauth = GoogleOAuth(transport: HTTPTransport { request in
+            try Self.response(request, json: """
+            {"access_token":"test-token","expires_in":3600,
+             "scope":"openid https://www.googleapis.com/auth/gmail.readonly"}
+            """)
+        })
+        do {
+            _ = try await oauth.exchange(client: client, code: "once", redirect: redirect,
+                                         verifier: "test-verifier", nonce: "one-time")
+            XCTFail("Sign-in succeeded without Gmail modify access.")
+        } catch OAuthError.missingPermission {
             // Expected.
         }
     }

@@ -1,6 +1,5 @@
 #if os(macOS)
 import SwiftUI
-import UniformTypeIdentifiers
 #if SWIFT_PACKAGE
 import HypermailCore
 #endif
@@ -9,17 +8,18 @@ import HypermailCore
 struct HypermailWindow: View {
     let store: MailboxStore
     @Environment(\.colorScheme) private var scheme
-    @AppStorage("singleKeyShortcuts") private var singleKeyShortcuts = true
     @FocusState private var focus: Focus?
-    @State private var palette = false
+    @State private var palette: Palette?
     @State private var focusBeforePalette: Focus?
-    @State private var showShortcuts = false
-    @State private var pickClient = false
+    @State private var showSettings = false
     @State private var confirmDisconnect = false
-    @State private var prefixDeadline: Date?
+    @State private var snoozingThread: MailThread?
     @State private var activeMessage: String?
+    @State private var replyScrollRequest = 0
+    @State private var expandedMessages = Set<String>()
 
-    private enum Focus: Hashable { case content, search }
+    fileprivate enum Focus: Hashable { case content, search, palette }
+    fileprivate enum Palette: Hashable { case commands, destinations }
     private struct BrowseRequest: Hashable {
         let view: MailboxView
         let query: String
@@ -36,8 +36,8 @@ struct HypermailWindow: View {
             } else {
                 welcome
             }
-            if palette, store.isMailboxOpen {
-                paletteOverlay
+            if let palette, store.isMailboxOpen {
+                paletteOverlay(palette)
             }
         }
         .tint(theme.accent)
@@ -45,27 +45,35 @@ struct HypermailWindow: View {
         .task { await store.poll() }
         .onChange(of: store.isMailboxOpen) { _, open in
             if open { focus = .content }
-            else { palette = false }
+            else { palette = nil }
         }
         .onChange(of: store.navigation.threadID) { _, _ in
-            activeMessage = store.currentThread?.initialMessageID
-        }
-        .fileImporter(isPresented: $pickClient, allowedContentTypes: [.json]) { result in
-            if case .success(let file) = result { store.connect(from: file) }
+            let initial = store.currentThread?.initialMessageID
+            activeMessage = initial
+            expandedMessages = initial.map { [$0] } ?? []
+            replyScrollRequest += 1
         }
         .confirmationDialog("Disconnect Gmail?", isPresented: $confirmDisconnect, titleVisibility: .visible) {
             Button("Disconnect", role: .destructive) { Task { await store.disconnect() } }
         } message: {
-            Text("Hypermail will remove its local mail cache and Google credentials from this Mac.")
+            Text("Hypermail will remove its local mail cache and your account tokens from this Mac.")
         }
-        .sheet(isPresented: $showShortcuts) { shortcutSheet }
+        .sheet(isPresented: $showSettings, onDismiss: {
+            focus = store.navigation.view == .search && store.currentThread == nil ? .search : .content
+        }) { settingsPane }
+        .sheet(item: $snoozingThread, onDismiss: { focus = .content }) { thread in
+            SnoozeDialog(subject: thread.subject) { date in
+                store.snooze(thread.id, until: date)
+            }
+        }
     }
 
     private var workspace: some View {
         VStack(spacing: 0) {
             toolbar
             if let thread = store.currentThread {
-                ThreadReader(store: store, thread: thread, activeMessage: activeMessage)
+                ThreadReader(store: store, thread: thread, activeMessage: activeMessage, expanded: expandedMessages,
+                             scrollRequest: replyScrollRequest, toggleMessage: toggleMessage)
                     .id(thread.id)
             } else {
                 inboxHeader
@@ -87,7 +95,7 @@ struct HypermailWindow: View {
                                  reading: store.navigation.threadID != nil)) {
             if store.navigation.threadID == nil { await store.loadCurrentView() }
         }
-        .accessibilityHidden(palette)
+        .accessibilityHidden(palette != nil)
     }
 
     private var toolbar: some View {
@@ -97,14 +105,8 @@ struct HypermailWindow: View {
             }
             brand
             Spacer()
-            if store.isDemo {
-                Text("Sample inbox")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(theme.muted)
-            }
             Button(action: togglePalette) {
                 HStack(spacing: 7) {
-                    Image(systemName: "command").foregroundStyle(theme.accent)
                     Text("Commands").fontWeight(.medium)
                     KeyCaps(label: "⌘K")
                 }
@@ -117,27 +119,6 @@ struct HypermailWindow: View {
             .keyboardShortcut("k", modifiers: .command)
             .buttonStyle(.plain)
             .help("Open command palette")
-            Menu {
-                ForEach(mailboxes, id: \.self) { view in
-                    Button(view.title) { go(to: view) }
-                }
-                if store.isDemo {
-                    Divider()
-                    Button("Exit Sample Inbox") { store.closeDemo() }
-                } else {
-                    Divider()
-                    Button("Disconnect Gmail…", role: .destructive) { confirmDisconnect = true }
-                        .disabled(store.isConnecting || store.isApplying)
-                }
-            } label: {
-                Image(systemName: "ellipsis.circle").font(.system(size: 17))
-                    .frame(width: 27, height: 26)
-            }
-            .menuIndicator(.hidden)
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .help("Mailboxes and account")
-            .accessibilityLabel("Mailboxes and account")
         }
         .padding(.horizontal, 30)
         .frame(height: 58)
@@ -164,7 +145,7 @@ struct HypermailWindow: View {
         if store.navigation.view == .search {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").foregroundStyle(theme.muted)
-                TextField("Search mail", text: Binding(get: { store.query }, set: store.setQuery))
+                TextField("Search mail", text: Binding(get: { store.query }, set: { store.setQuery($0) }))
                     .textFieldStyle(.plain)
                     .font(.system(size: 18, weight: .medium))
                     .focused($focus, equals: .search)
@@ -251,18 +232,15 @@ struct HypermailWindow: View {
             if store.isDisconnecting {
                 ProgressView("Disconnecting Gmail").controlSize(.small)
             } else if store.isConnecting {
-                ProgressView().controlSize(.small)
+                ProgressView("Signing in with Google…").controlSize(.small)
                 Button("Cancel sign-in") { store.cancelSignIn() }
                     .buttonStyle(.plain).foregroundStyle(theme.accent)
             } else {
                 VStack(spacing: 12) {
-                    Button("Add Gmail Account") { pickClient = true }
+                    Button("Sign in") { store.signInWithGoogle() }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.large)
                         .keyboardShortcut(.defaultAction)
-                    Text("Choose your Google OAuth Desktop client JSON to continue.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(theme.muted)
                     Button("Try the sample inbox") {
                         store.openDemo()
                         focus = .content
@@ -312,9 +290,12 @@ struct HypermailWindow: View {
                 Text("Connecting to Gmail").foregroundStyle(theme.muted)
             }
             Spacer()
-            if store.needsReconnect {
+            if store.isConnecting, store.needsReconnect {
+                Button("Cancel sign-in") { store.cancelSignIn() }
+                    .buttonStyle(.plain).foregroundStyle(theme.accent)
+            } else if store.needsReconnect {
                 Button("Reconnect Gmail") { store.reconnect() }
-                    .buttonStyle(.plain).foregroundStyle(theme.accent).disabled(store.isConnecting)
+                    .buttonStyle(.plain).foregroundStyle(theme.accent)
             } else if let email = store.credentials?.email {
                 Text(email).lineLimit(1).foregroundStyle(theme.muted)
                 Button {
@@ -334,11 +315,13 @@ struct HypermailWindow: View {
         .background(alignment: .top) { Rectangle().fill(theme.line).frame(height: 1) }
     }
 
-    private var paletteOverlay: some View {
+    private func paletteOverlay(_ kind: Palette) -> some View {
         ZStack(alignment: .top) {
             Color.black.opacity(scheme == .dark ? 0.50 : 0.19)
                 .ignoresSafeArea().onTapGesture { closePalette() }.accessibilityHidden(true)
-            CommandPalette(commands: commands, dismiss: closePalette)
+            CommandPalette(commands: kind == .destinations ? destinations : commands,
+                           kind: kind, dismiss: closePalette, focus: $focus)
+                .id(kind)
                 .frame(width: 490)
                 .padding(.top, 106)
         }
@@ -350,20 +333,44 @@ struct HypermailWindow: View {
             + store.labels.map { .label(id: $0.id, name: $0.name) }
     }
 
+    private var destinations: [PaletteCommand] {
+        let inbox = PaletteCommand("Inbox", icon: "tray") { go(to: .inbox(store.navigation.lastInboxSplit)) }
+        let first: [MailboxView] = [.allMail, .done, .sent, .drafts]
+        let remaining = mailboxes.filter { mailbox in
+            if case .inbox = mailbox { return false }
+            return !first.contains(mailbox)
+        }
+        return [inbox] + (first + remaining).map { mailbox in
+            PaletteCommand(mailbox == .done ? "Marked as done" : mailbox.title, icon: "tray") { go(to: mailbox) }
+        }
+    }
+
     private var commands: [PaletteCommand] {
+        let reading = store.currentThread != nil
         var items = [
             PaletteCommand("Search Mail", icon: "magnifyingglass", key: "/", keywords: "find") { go(to: .search) },
-            PaletteCommand("Go to Important", icon: "tray", key: "G I") { go(to: .inbox(.important)) },
-            PaletteCommand("Go to Other", icon: "tray", key: "G O") { go(to: .inbox(.other)) }
+            PaletteCommand("Go to...", icon: "arrow.turn.down.right", key: "G", keywords: "mailbox folder") {
+                openPalette(.destinations)
+            },
+            PaletteCommand("Settings", icon: "gearshape", key: "T", keywords: "preferences keyboard shortcuts") {
+                showSettings = true
+            }
         ]
         if store.canPerform(.done) {
-            items.insert(PaletteCommand("Mark Done", icon: "checkmark", key: "E", keywords: "archive") { store.triage(.done) }, at: 0)
+            items.insert(PaletteCommand("Mark Done", icon: "tray", key: reading ? "⌘E" : "E", keywords: "archive") { store.triage(.done) }, at: 0)
         }
         if store.canPerform(.notDone) {
             items.append(PaletteCommand("Mark Not Done", icon: "arrow.uturn.backward", key: "⇧E",
                                         keywords: "unarchive move to inbox") { store.triage(.notDone) })
         }
-        if store.canPerform(.toggleUnread) {
+        if let thread = store.snoozableThread {
+            items.append(PaletteCommand("Snooze…", icon: "clock", key: "H") { snoozingThread = thread })
+        }
+        if reading, store.canMarkUnreadAndReturn {
+            items.append(PaletteCommand("Mark Unread and Return to Inbox", icon: "envelope.badge", key: "U") {
+                store.markUnreadAndReturn()
+            })
+        } else if !reading, store.canPerform(.toggleUnread) {
             items.append(PaletteCommand("Toggle Read Status", icon: "envelope.badge", key: "U",
                                         keywords: "unread mark read") { store.triage(.toggleUnread) })
         }
@@ -373,54 +380,116 @@ struct HypermailWindow: View {
         if store.canUndo {
             items.append(PaletteCommand("Undo", icon: "arrow.uturn.backward", key: "Z") { store.undo() })
         }
-        if store.navigation.threadID != nil {
+        if reading {
             items.append(PaletteCommand("Back to List", icon: "arrow.left", key: "Esc", keywords: "close thread") { back() })
+            items.append(PaletteCommand("Next Conversation", icon: "arrow.down", key: "O") { store.advance(1) })
+            items.append(PaletteCommand("Previous Conversation", icon: "arrow.up", key: "P") { store.advance(-1) })
         } else if let id = store.navigation.selection {
             items.append(PaletteCommand("Open Conversation", icon: "envelope.open", key: "↵") { store.open(id) })
-            items.append(PaletteCommand("Select Conversation", icon: "checkmark.square", key: "X") { store.toggleSelection() })
-        }
-        items += [
-            PaletteCommand("Next Conversation", icon: "arrow.down", key: "J") { store.advance(1) },
-            PaletteCommand("Previous Conversation", icon: "arrow.up", key: "K") { store.advance(-1) }
-        ]
-        items += mailboxes.dropFirst(2).map { mailbox in
-            PaletteCommand("Go to " + mailbox.title, icon: "tray") { go(to: mailbox) }
+            items.append(PaletteCommand("Select Conversation", icon: "checkmark.square", key: "Space") { store.toggleSelection() })
         }
         if store.credentials != nil {
             items.append(PaletteCommand("Refresh Gmail", icon: "arrow.clockwise") { Task { await store.refresh() } })
+            if !store.isConnecting, !store.isApplying {
+                items.append(PaletteCommand("Disconnect Gmail…", icon: "person.crop.circle.badge.minus", keywords: "sign out account") {
+                    confirmDisconnect = true
+                })
+            }
+        } else if store.isDemo, !store.isSamplePreview {
+            items.append(PaletteCommand("Exit Sample Inbox", icon: "door.left.hand.open") { store.closeDemo() })
         }
-        items.append(PaletteCommand("Show Shortcuts", icon: "keyboard", keywords: "help keys") { showShortcuts = true })
         return items
     }
 
-    private var shortcutSheet: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text("Keyboard shortcuts").font(.system(size: 23, weight: .semibold))
-                Spacer()
-                Button("Done") { showShortcuts = false }.keyboardShortcut(.cancelAction)
+    private var settingsPane: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Settings")
+                    .font(.system(size: 16, weight: .semibold))
+                    .padding(.horizontal, 8)
+                    .accessibilityAddTraits(.isHeader)
+                Label("Shortcuts", systemImage: "keyboard")
+                    .font(.system(size: 13, weight: .semibold))
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(theme.selected, in: RoundedRectangle(cornerRadius: 6))
+                    .accessibilityAddTraits(.isSelected)
+                Spacer(minLength: 0)
             }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    shortcut("Commands", "⌘K")
-                    shortcut("Search", "/")
-                    shortcut("Important or Other", "G I  /  G O")
-                    shortcut("Next or previous conversation", "J  /  K")
-                    shortcut("Next or previous message", "N  /  P")
-                    shortcut("Open conversation or go back", "↵  /  Esc")
-                    shortcut("Mark Done or Mark Not Done", "E  /  ⇧E")
-                    shortcut("Toggle read status", "U")
-                    shortcut("Toggle star", "S")
-                    shortcut("Select or extend selection", "X  /  ⇧J  /  ⇧K")
-                    shortcut("Undo", "Z")
+            .padding(12)
+            .padding(.top, 6)
+            .frame(width: 156)
+            .frame(maxHeight: .infinity, alignment: .topLeading)
+            .background(theme.elevated)
+
+            Divider().overlay(theme.line)
+
+            VStack(spacing: 0) {
+                HStack {
+                    Text("Shortcuts")
+                        .font(.system(size: 18, weight: .semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    MailIconButton(label: "Close Settings", symbol: "xmark") { showSettings = false }
+                        .keyboardShortcut(.cancelAction)
+                }
+                .padding(.horizontal, 22)
+                .padding(.vertical, 12)
+
+                Divider().overlay(theme.line)
+
+                ScrollView {
+                    shortcutList.padding(22)
                 }
             }
-            Toggle("Single-key shortcuts", isOn: $singleKeyShortcuts)
         }
+        .frame(width: 850, height: 920)
         .foregroundStyle(theme.text)
-        .padding(24)
-        .frame(width: 440, height: 460)
-        .background(theme.elevated)
+        .background(theme.canvas)
+    }
+
+    private var shortcutList: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            shortcutSection("Global") {
+                shortcut("Open or close command palette", "⌘K  /  Esc")
+                shortcut("Open mailbox destinations", "G")
+                shortcut("Open Settings", "T")
+                shortcut("Search", "/")
+                shortcut("Switch split inbox", "⌘⌥←  /  ⌘⌥→")
+                shortcut("Mark Done or Mark Not Done", "E  /  ⇧E")
+                shortcut("Snooze conversation", "H")
+                shortcut("Toggle star", "S")
+                shortcut("Undo", "Z")
+            }
+            shortcutSection("From a list view") {
+                shortcut("Navigate conversations", "↑  /  ↓")
+                shortcut("Open selected conversation", "↵")
+                shortcut("Select or extend selection", "Space  /  ⇧↑  /  ⇧↓")
+                shortcut("Toggle read status", "U")
+            }
+            shortcutSection("Within a thread") {
+                shortcut("Next or previous conversation", "O  /  P")
+                shortcut("Navigate replies", "↑  /  ↓")
+                shortcut("Next reply", "N")
+                shortcut("Expand or collapse active message", "Space")
+                shortcut("Expand or collapse all replies", "X  /  C")
+                shortcut("Mark Done", "⌘E")
+                shortcut("Mark unread and return to inbox", "U")
+                shortcut("Back to list", "Esc")
+            }
+        }
+    }
+
+    private func shortcutSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text(title)
+                .font(.system(size: 14, weight: .semibold))
+                .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 14, content: content)
+                .padding(16)
+                .background(theme.elevated, in: RoundedRectangle(cornerRadius: 8))
+                .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(theme.line) }
+        }
     }
 
     private func shortcut(_ title: String, _ key: String) -> some View {
@@ -429,10 +498,15 @@ struct HypermailWindow: View {
             Spacer()
             KeyCaps(label: key)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(key)
     }
 
     private func go(to view: MailboxView) {
-        if view == .search, store.navigation.view != .search { searchOrigin = store.navigation.view }
+        if view == .search, store.navigation.view != .search {
+            searchOrigin = (store.navigation.view, store.navigation.threadID)
+        }
         store.show(view)
         focus = view == .search ? .search : .content
     }
@@ -442,29 +516,37 @@ struct HypermailWindow: View {
             store.back()
             focus = .content
         } else if store.navigation.view == .search {
-            go(to: searchOrigin)
+            go(to: searchOrigin.view)
+            if let threadID = searchOrigin.threadID { store.open(threadID) }
         }
     }
 
-    @State private var searchOrigin: MailboxView = .inbox(.important)
+    @State private var searchOrigin: (view: MailboxView, threadID: String?) = (.inbox(.important), nil)
 
     private func togglePalette() {
-        if palette { closePalette(); return }
-        focusBeforePalette = focus
-        focus = nil
-        prefixDeadline = nil
-        palette = true
+        if palette == .commands { closePalette() }
+        else { openPalette(.commands) }
+    }
+
+    private func openPalette(_ kind: Palette) {
+        if palette == nil { focusBeforePalette = focus }
+        palette = kind
+        focus = .palette
     }
 
     private func closePalette() {
-        palette = false
+        palette = nil
         focus = focusBeforePalette ?? .content
     }
 
     private func handle(_ press: KeyPress) -> KeyPress.Result {
-        guard !palette, !showShortcuts, focus == .content else { return .ignored }
+        guard palette == nil, !showSettings, snoozingThread == nil else { return .ignored }
         let typingModifier: EventModifiers = [.command, .option, .control]
-        guard press.modifiers.intersection(typingModifier).isEmpty else { return .ignored }
+        let modifiers = press.modifiers.intersection(typingModifier)
+        if press.phase == .down, modifiers == [.command, .option], !press.modifiers.contains(.shift) {
+            return switchInbox(using: press.key)
+        }
+        guard focus == .content, modifiers.isEmpty else { return .ignored }
         if press.key == .escape {
             if store.navigation.threadID != nil || store.navigation.view == .search { back(); return .handled }
             if !store.selectedIDs.isEmpty { store.clearSelection(); return .handled }
@@ -474,49 +556,76 @@ struct HypermailWindow: View {
             return .handled
         }
         if press.key == .downArrow || press.key == .upArrow {
-            if store.navigation.threadID != nil { return .ignored }
-            store.advance(press.key == .downArrow ? 1 : -1)
+            let direction = press.key == .downArrow ? 1 : -1
+            if store.navigation.threadID != nil { moveReply(direction) }
+            else if press.modifiers.contains(.shift) { store.extendSelection(direction) }
+            else { store.advance(direction) }
             return .handled
         }
-        guard singleKeyShortcuts else { return .ignored }
         let key = press.characters.lowercased()
         let shift = press.modifiers.contains(.shift)
-        if press.phase == .repeat, !["j", "k", "n", "p"].contains(key) { return .ignored }
-        if let deadline = prefixDeadline {
-            prefixDeadline = nil
-            if Date() <= deadline, key == "i" || key == "o" {
-                go(to: .inbox(key == "i" ? .important : .other))
-                return .handled
+        if press.phase == .repeat, !["n", "o", "p"].contains(key) { return .ignored }
+        if press.key == .space, !shift {
+            if let thread = store.currentThread {
+                let id = thread.messages.first { $0.id == activeMessage }?.id ?? thread.initialMessageID
+                guard let id else { return .ignored }
+                toggleMessage(id)
+            } else {
+                store.toggleSelection()
             }
+            return .handled
         }
         switch key {
-        case "g": prefixDeadline = Date().addingTimeInterval(1.2)
         case "/": go(to: .search)
-        case "j", "k":
-            let offset = key == "j" ? 1 : -1
-            if shift, store.navigation.threadID == nil { store.extendSelection(offset) }
-            else { store.advance(offset) }
-        case "n", "p":
+        case "g": openPalette(.destinations)
+        case "t": showSettings = true
+        case "o", "p":
             guard store.navigation.threadID != nil else { return .ignored }
-            activeMessage = store.moveMessage(key == "n" ? 1 : -1, from: activeMessage)
+            store.advance(key == "o" ? 1 : -1)
+        case "n" where store.navigation.threadID != nil: moveReply(1)
         case "e": store.triage(shift ? .notDone : .done)
-        case "u": store.triage(.toggleUnread)
+        case "u":
+            if store.navigation.threadID != nil { store.markUnreadAndReturn() }
+            else { store.triage(.toggleUnread) }
+        case "h": snoozingThread = store.snoozableThread
         case "s": store.triage(.toggleStar)
         case "z": store.undo()
-        case "x" where store.navigation.threadID == nil: store.toggleSelection()
+        case "x" where store.currentThread != nil:
+            expandedMessages = Set(store.currentThread?.messages.map(\.id) ?? [])
+        case "c" where store.currentThread != nil: expandedMessages.removeAll()
+        default: return .ignored
+        }
+        return .handled
+    }
+
+    private func moveReply(_ direction: Int) {
+        guard let id = store.moveMessage(direction, from: activeMessage) else { return }
+        expandedMessages.insert(id)
+        if activeMessage != id { replyScrollRequest += 1 }
+        activeMessage = id
+    }
+
+    private func toggleMessage(_ id: String) {
+        activeMessage = id
+        if !expandedMessages.insert(id).inserted { expandedMessages.remove(id) }
+    }
+
+    private func switchInbox(using key: KeyEquivalent) -> KeyPress.Result {
+        switch key {
+        case .leftArrow: go(to: .inbox(.important))
+        case .rightArrow: go(to: .inbox(.other))
         default: return .ignored
         }
         return .handled
     }
 }
 
-struct PaletteCommand: Identifiable {
+struct PaletteCommand {
     let title: String
     let icon: String
     let key: String?
     let keywords: String
     let action: () -> Void
-    var id: String { title }
 
     init(_ title: String, icon: String, key: String? = nil, keywords: String = "", action: @escaping () -> Void) {
         self.title = title
@@ -529,18 +638,20 @@ struct PaletteCommand: Identifiable {
 
 private struct CommandPalette: View {
     let commands: [PaletteCommand]
+    let kind: HypermailWindow.Palette
     let dismiss: () -> Void
     @Environment(\.colorScheme) private var scheme
-    @FocusState private var searchFocused: Bool
+    @FocusState.Binding var focus: HypermailWindow.Focus?
     @State private var query = ""
     @State private var selected = 0
 
     private var filtered: [PaletteCommand] {
         let words = query.split(whereSeparator: \.isWhitespace)
-        return Array(commands.filter { command in
+        let matches = commands.filter { command in
             let text = command.title + " " + command.keywords
             return words.allSatisfy { text.localizedStandardContains(String($0)) }
-        }.prefix(9))
+        }
+        return kind == .destinations ? matches : Array(matches.prefix(9))
     }
 
     var body: some View {
@@ -550,60 +661,75 @@ private struct CommandPalette: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(theme.accent)
-                TextField("Type a command", text: $query)
+                TextField(kind == .destinations ? "Find a mailbox" : "Type a command", text: $query)
                     .textFieldStyle(.plain)
                     .font(.system(size: 16))
-                    .focused($searchFocused)
+                    .focused($focus, equals: .palette)
                     .onSubmit {
                         if filtered.indices.contains(selected) { run(filtered[selected]) }
                     }
                     .onKeyPress(.downArrow) { step(1); return .handled }
                     .onKeyPress(.upArrow) { step(-1); return .handled }
                     .onKeyPress(.escape) { dismiss(); return .handled }
-                KeyCaps(label: "Esc")
+                Button(action: dismiss) { KeyCaps(label: "Esc") }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityLabel("Close commands")
             }
             .padding(15)
             Rectangle().fill(theme.line).frame(height: 1)
             if filtered.isEmpty {
-                Text("No matching commands")
+                Text(kind == .destinations ? "No matching mailboxes" : "No matching commands")
                     .font(.system(size: 13))
                     .foregroundStyle(theme.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(16)
             } else {
-                VStack(spacing: 1) {
-                    ForEach(Array(filtered.enumerated()), id: \.element.id) { index, command in
-                        Button { run(command) } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: command.icon)
-                                    .foregroundStyle(theme.subdued)
-                                    .frame(width: 17)
-                                Text(command.title).fontWeight(index == selected ? .semibold : .regular)
-                                Spacer()
-                                if let key = command.key { KeyCaps(label: key) }
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing: 1) {
+                            ForEach(Array(filtered.enumerated()), id: \.offset) { index, command in
+                                Button { run(command) } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: command.icon)
+                                            .foregroundStyle(theme.subdued)
+                                            .frame(width: 17)
+                                        Text(command.title).fontWeight(index == selected ? .semibold : .regular)
+                                        Spacer()
+                                        if let key = command.key { KeyCaps(label: key) }
+                                    }
+                                    .font(.system(size: 13))
+                                    .padding(.horizontal, 9)
+                                    .frame(height: 32)
+                                    .contentShape(Rectangle())
+                                    .background(index == selected ? theme.selected : .clear,
+                                                in: RoundedRectangle(cornerRadius: 5))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityAddTraits(index == selected ? .isSelected : [])
                             }
-                            .font(.system(size: 13))
-                            .padding(.horizontal, 9)
-                            .frame(height: 32)
-                            .contentShape(Rectangle())
-                            .background(index == selected ? theme.selected : .clear,
-                                        in: RoundedRectangle(cornerRadius: 5))
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(index == selected ? .isSelected : [])
+                        .padding(6)
                     }
+                    .frame(height: CGFloat(min(filtered.count, 9) * 33 + 11))
+                    .onChange(of: selected) { _, index in proxy.scrollTo(index) }
+                    .onChange(of: query) { _, _ in proxy.scrollTo(0, anchor: .top) }
                 }
-                .padding(6)
             }
         }
         .foregroundStyle(theme.text)
         .background(theme.elevated, in: RoundedRectangle(cornerRadius: 12))
         .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(theme.line) }
         .shadow(color: .black.opacity(0.16), radius: 22, y: 12)
-        .onAppear { searchFocused = true }
+        .defaultFocus($focus, .palette)
+        .task {
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            focus = .palette
+        }
         .onChange(of: query) { _, _ in selected = 0 }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Commands")
+        .accessibilityLabel(kind == .destinations ? "Go to mailbox" : "Commands")
     }
 
     private func step(_ offset: Int) {
@@ -613,6 +739,332 @@ private struct CommandPalette: View {
     private func run(_ command: PaletteCommand) {
         dismiss()
         command.action()
+    }
+}
+
+private struct SnoozeDialog: View {
+    let subject: String
+    let confirm: (Date) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.calendar) private var calendar
+    @FocusState private var optionsFocused: Bool
+    @State private var referenceDate = Date()
+    @State private var date = Date()
+    @State private var pickingDate = false
+    @State private var selected = 0
+    @State private var hovered: Int?
+
+    private var theme: MailTheme { MailTheme(dark: scheme == .dark) }
+    private var customIndex: Int { SnoozePreset.allCases.count }
+    private let localNotice = "Snoozes apply to Hypermail on this Mac."
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                if pickingDate {
+                    MailIconButton(label: "Back to snooze options", symbol: "arrow.left") {
+                        pickingDate = false
+                    }
+                } else {
+                    Image(systemName: "clock")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(theme.accent)
+                        .frame(width: 32, height: 32)
+                        .background(theme.accentBackground, in: RoundedRectangle(cornerRadius: 7))
+                        .accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(pickingDate ? "Pick a date" : "Snooze conversation")
+                        .font(.system(size: 15, weight: .semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    Text(subject)
+                        .font(.system(size: 12))
+                        .foregroundStyle(theme.muted)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Button { dismiss() } label: { KeyCaps(label: "Esc") }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityLabel("Cancel snooze")
+            }
+            .padding(15)
+
+            divider
+            if pickingDate {
+                customDatePicker
+            } else {
+                options
+                divider
+                Text(localNotice)
+                    .font(.system(size: 11))
+                    .foregroundStyle(theme.muted)
+                    .padding(.horizontal, 15)
+                    .padding(.vertical, 10)
+            }
+        }
+        .frame(width: 392)
+        .foregroundStyle(theme.text)
+        .tint(theme.accent)
+        .presentationBackground(theme.elevated)
+    }
+
+    private var divider: some View {
+        Rectangle().fill(theme.line).frame(height: 1)
+    }
+
+    private var options: some View {
+        VStack(spacing: 1) {
+            ForEach(Array(SnoozePreset.allCases.enumerated()), id: \.element) { index, preset in
+                if let date = preset.date(relativeTo: referenceDate, calendar: calendar) {
+                    option(index, title: title(for: preset, date: date), icon: "calendar") {
+                        Text(date, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
+                    }
+                }
+            }
+            option(customIndex, title: "Pick a date", icon: "calendar.badge.plus") {
+                Image(systemName: "chevron.right").accessibilityHidden(true)
+            }
+        }
+        .padding(6)
+        .focusable()
+        .focusEffectDisabled()
+        .focused($optionsFocused)
+        .defaultFocus($optionsFocused, true)
+        .task {
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            optionsFocused = true
+        }
+        .onKeyPress(.upArrow) { moveSelection(-1); return .handled }
+        .onKeyPress(.downArrow) { moveSelection(1); return .handled }
+        .onKeyPress(.return) { choose(selected); return .handled }
+    }
+
+    private func option<Trailing: View>(
+        _ index: Int, title: String, icon: String, @ViewBuilder trailing: () -> Trailing
+    ) -> some View {
+        let highlighted = index == (hovered ?? selected)
+        return Button { choose(index) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .foregroundStyle(theme.subdued)
+                    .frame(width: 17)
+                    .accessibilityHidden(true)
+                Text(title).fontWeight(highlighted ? .semibold : .regular)
+                Spacer()
+                trailing().font(.system(size: 12)).foregroundStyle(theme.muted)
+            }
+            .font(.system(size: 13))
+            .padding(.horizontal, 9)
+            .frame(height: 36)
+            .contentShape(Rectangle())
+            .background(highlighted ? theme.selected : .clear, in: RoundedRectangle(cornerRadius: 5))
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in
+            if inside { hovered = index }
+            else if hovered == index { hovered = nil }
+        }
+        .accessibilityAddTraits(index == selected ? .isSelected : [])
+    }
+
+    private var customDatePicker: some View {
+        let future = date > Date()
+        return VStack(spacing: 0) {
+            SnoozeCalendar(selection: $date, today: calendar.startOfDay(for: referenceDate), theme: theme)
+                .padding(12)
+            divider
+            HStack {
+                Text(date, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day().year())
+                    .fontWeight(.medium)
+                Spacer()
+                DatePicker("Snooze time", selection: $date, displayedComponents: .hourAndMinute)
+                    .labelsHidden()
+            }
+            .font(.system(size: 13))
+            .padding(12)
+            divider
+            HStack(spacing: 12) {
+                Text(future ? localNotice : "Choose a time in the future.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(future ? theme.muted : theme.accent)
+                Spacer()
+                Button("Snooze") { snooze(until: date) }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!future)
+            }
+            .padding(12)
+        }
+    }
+
+    private func title(for preset: SnoozePreset, date: Date) -> String {
+        switch preset {
+        case .tomorrow: return "Tomorrow"
+        case .inTwoDays, .inThreeDays: return date.formatted(.dateTime.weekday(.wide))
+        case .nextWeek: return "Next week"
+        }
+    }
+
+    private func moveSelection(_ offset: Int) {
+        hovered = nil
+        selected = max(0, min(customIndex, selected + offset))
+    }
+
+    private func choose(_ index: Int) {
+        if index == customIndex {
+            selected = index
+            hovered = nil
+            referenceDate = Date()
+            date = SnoozePreset.tomorrow.date(relativeTo: referenceDate, calendar: calendar)
+                ?? referenceDate.addingTimeInterval(3_600)
+            pickingDate = true
+        } else if let date = SnoozePreset.allCases[index].date(relativeTo: referenceDate, calendar: calendar) {
+            snooze(until: date)
+        }
+    }
+
+    private func snooze(until date: Date) {
+        let now = Date()
+        guard date > now else {
+            referenceDate = now
+            return
+        }
+        confirm(date)
+        dismiss()
+    }
+}
+
+private struct SnoozeCalendar: View {
+    @Binding var selection: Date
+    let today: Date
+    let theme: MailTheme
+    @Environment(\.calendar) private var calendar
+    @Environment(\.locale) private var locale
+    @FocusState private var gridFocused: Bool
+    @State private var browsedMonth: Date?
+    @State private var hoveredDay: Date?
+
+    private var month: Date {
+        let date = browsedMonth ?? selection
+        return calendar.dateInterval(of: .month, for: date)?.start ?? date
+    }
+
+    private var dateFormat: Date.FormatStyle {
+        Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+    }
+
+    var body: some View {
+        let weekdays = calendar.shortStandaloneWeekdaySymbols
+        let firstWeekday = calendar.firstWeekday - 1
+        let weekdayCount = weekdays.count
+        let leadingCells = (calendar.component(.weekday, from: month) - 1 - firstWeekday + weekdayCount) % weekdayCount
+        let days = calendar.range(of: .day, in: .month, for: month)?.count ?? 0
+        let isCurrentMonth = calendar.isDate(month, equalTo: today, toGranularity: .month)
+
+        VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Text(month.formatted(dateFormat.month(.wide).year()))
+                    .font(.system(size: 14, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                MailIconButton(label: "Previous month", symbol: "chevron.left") { browse(-1) }
+                    .disabled(isCurrentMonth)
+                    .opacity(isCurrentMonth ? 0.42 : 1)
+                MailIconButton(label: "Next month", symbol: "chevron.right") { browse(1) }
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: weekdayCount), spacing: 3) {
+                ForEach(weekdays.indices, id: \.self) { index in
+                    Text(weekdays[(firstWeekday + index) % weekdayCount])
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(theme.muted)
+                        .frame(height: 22)
+                        .accessibilityHidden(true)
+                }
+                ForEach(0..<(leadingCells + days), id: \.self) { index in
+                    if index >= leadingCells,
+                       let day = calendar.date(byAdding: .day, value: index - leadingCells, to: month) {
+                        dayButton(day)
+                    } else {
+                        Color.clear.frame(height: 30).accessibilityHidden(true)
+                    }
+                }
+            }
+            .frame(height: 220, alignment: .top)
+            .focusable()
+            .focusEffectDisabled()
+            .focused($gridFocused)
+            .defaultFocus($gridFocused, true)
+            .onKeyPress(.leftArrow) { moveDay(-1); return .handled }
+            .onKeyPress(.rightArrow) { moveDay(1); return .handled }
+            .onKeyPress(.upArrow) { moveDay(-weekdayCount); return .handled }
+            .onKeyPress(.downArrow) { moveDay(weekdayCount); return .handled }
+        }
+        .padding(10)
+        .background(theme.canvas, in: RoundedRectangle(cornerRadius: 8))
+        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(theme.line).allowsHitTesting(false) }
+    }
+
+    private func dayButton(_ day: Date) -> some View {
+        let isSelected = calendar.isDate(day, inSameDayAs: selection)
+        let isToday = calendar.isDate(day, inSameDayAs: today)
+        let isPast = day < today
+        let shape = RoundedRectangle(cornerRadius: 5)
+
+        return Button {
+            select(day)
+            gridFocused = true
+        } label: {
+            Text(calendar.component(.day, from: day), format: .number)
+                .font(.system(size: 13, weight: isToday || isSelected ? .semibold : .regular))
+                .monospacedDigit()
+                .foregroundStyle(isSelected || isToday ? theme.accent : theme.text)
+                .frame(maxWidth: .infinity)
+                .frame(height: 30)
+                .background(isSelected ? theme.accentBackground : hoveredDay == day ? theme.selected : .clear, in: shape)
+                .overlay { shape.strokeBorder(isToday || (isSelected && gridFocused) ? theme.accent : .clear) }
+                .contentShape(Rectangle())
+                .opacity(isPast ? 0.35 : 1)
+        }
+        .buttonStyle(.plain)
+        .disabled(isPast)
+        .onHover { inside in
+            if inside && !isPast { hoveredDay = day }
+            else if hoveredDay == day { hoveredDay = nil }
+        }
+        .accessibilityLabel(day.formatted(dateFormat.weekday(.wide).month(.wide).day().year()))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func browse(_ offset: Int) {
+        guard let next = calendar.date(byAdding: .month, value: offset, to: month),
+              let end = calendar.dateInterval(of: .month, for: next)?.end,
+              end > today else { return }
+        browsedMonth = next
+        hoveredDay = nil
+    }
+
+    private func moveDay(_ offset: Int) {
+        if calendar.isDate(selection, equalTo: month, toGranularity: .month) {
+            guard let next = calendar.date(byAdding: .day, value: offset, to: selection) else { return }
+            select(next)
+        } else {
+            select(max(month, today))
+        }
+    }
+
+    private func select(_ day: Date) {
+        guard calendar.startOfDay(for: day) >= today else { return }
+        let time = calendar.dateComponents([.hour, .minute], from: selection)
+        guard let hour = time.hour, let minute = time.minute,
+              let date = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day,
+                                       matchingPolicy: .nextTimePreservingSmallerComponents),
+              calendar.isDate(date, inSameDayAs: day) else { return }
+        selection = date
+        browsedMonth = nil
+        hoveredDay = nil
     }
 }
 #endif

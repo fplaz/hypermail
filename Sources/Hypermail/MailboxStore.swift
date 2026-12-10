@@ -9,6 +9,7 @@ import HypermailCore
 @MainActor
 @Observable
 final class MailboxStore {
+    let isSamplePreview: Bool
     private(set) var credentials: GoogleCredentials?
     private(set) var isDemo = false
     private(set) var isConnecting = false
@@ -39,15 +40,21 @@ final class MailboxStore {
     @ObservationIgnored private var revision = 0
     @ObservationIgnored private var started = false
     @ObservationIgnored private var undoTimer: Task<Void, Never>?
+    @ObservationIgnored private var snoozeTimer: Task<Void, Never>?
     @ObservationIgnored private var undoOperation: Operation?
     @ObservationIgnored private var historyID: String?
     @ObservationIgnored private var deletedIDs = Set<String>()
 
     private var threads: [String: MailThread] = [:]
+    private var snoozedUntil: [String: Date] = [:]
     private var inboxNextPage: String?
     private var remoteIDs: [MailboxView: Set<String>] = [:]
     private var pages: [MailboxView: String] = [:]
     private var loadedViews = Set<MailboxView>()
+
+    init(isSamplePreview: Bool = false) {
+        self.isSamplePreview = isSamplePreview
+    }
 
     private struct Operation {
         let title: String
@@ -66,12 +73,16 @@ final class MailboxStore {
     var canUndo: Bool { undoTitle != nil && !isApplying }
 
     func count(in split: InboxSplit) -> Int {
-        threads.values.filter { $0.split == split }.count
+        threads.values.filter { $0.split == split && snoozedUntil[$0.id] == nil }.count
     }
 
     func start() async {
         guard !started else { return }
         started = true
+        if isSamplePreview {
+            openDemo()
+            return
+        }
         do {
             if let data = try Keychain.load("google-account") {
                 let saved = try JSONDecoder().decode(GoogleCredentials.self, from: data)
@@ -83,6 +94,7 @@ final class MailboxStore {
     }
 
     func poll() async {
+        guard !isSamplePreview else { return }
         var delay = 0
         while !Task.isCancelled {
             do { try await Task.sleep(for: .seconds(delay == 0 ? (NSApp.isActive ? 15 : 60) : delay)) }
@@ -92,16 +104,12 @@ final class MailboxStore {
         }
     }
 
-    func connect(from clientFile: URL) {
-        let didAccess = clientFile.startAccessingSecurityScopedResource()
-        defer { if didAccess { clientFile.stopAccessingSecurityScopedResource() } }
+    func signInWithGoogle() {
+        guard !isSamplePreview, !isMailboxOpen, !isConnecting, !isDisconnecting else { return }
         do {
-            let values = try clientFile.resourceValues(forKeys: [.fileSizeKey])
-            guard let size = values.fileSize, size <= 65_536 else { throw OAuthError.invalidClient }
-            let client = try GoogleClient.installed(from: Data(contentsOf: clientFile))
-            connect(client)
+            connect(try GoogleClient.configured())
         } catch {
-            report(error, fallback: "Hypermail couldn’t open that Google client file.")
+            report(error, fallback: "Hypermail couldn’t load its Google sign-in configuration.")
         }
     }
 
@@ -123,10 +131,12 @@ final class MailboxStore {
                 let signedIn = try await BrowserSignIn.connect(client: client, existing: credentials)
                 try Task.checkCancellation()
                 try Keychain.save(JSONEncoder().encode(signedIn.credentials), as: "google-account")
-                try await activate(signedIn.credentials, access: signedIn.access)
                 NSApp.activate(ignoringOtherApps: true)
+                try await activate(signedIn.credentials, access: signedIn.access)
             } catch is CancellationError {
                 notice = "Sign-in canceled."
+            } catch OAuthError.invalidGrant where credentials == nil {
+                notice = "Google sign-in expired. Try signing in again."
             } catch {
                 report(error, fallback: "Google sign-in couldn’t finish. Try again.")
             }
@@ -146,6 +156,8 @@ final class MailboxStore {
         api = nil
         isDisconnecting = true
         defer { isDisconnecting = false }
+        do { try Keychain.remove(snoozeKey(for: credentials)) }
+        catch { report(error, fallback: "Hypermail couldn’t remove its local snoozes.") }
         do { try await cache.clear() }
         catch { report(error, fallback: "Hypermail couldn’t remove its local mailbox cache.") }
         do { try await GoogleOAuth().revoke(credentials.refreshToken) }
@@ -165,7 +177,7 @@ final class MailboxStore {
     }
 
     func closeDemo() {
-        guard isDemo else { return }
+        guard isDemo, !isSamplePreview else { return }
         resetMailbox()
         isDemo = false
     }
@@ -181,6 +193,15 @@ final class MailboxStore {
         api = GmailAPI { try await session.token() }
 
         if accountChanged {
+            do {
+                if let data = try Keychain.load(snoozeKey(for: credentials)) {
+                    let now = Date()
+                    snoozedUntil = try JSONDecoder().decode([String: Date].self, from: data).filter { $0.value > now }
+                    scheduleSnoozeWake()
+                }
+            } catch {
+                report(error, fallback: "Hypermail couldn’t read its local snoozes.")
+            }
             do {
                 if let saved = try await cache.load(account: credentials.subject), generation == signIn {
                     threads = Dictionary(uniqueKeysWithValues: saved.threads.map { ($0.id, $0) })
@@ -389,6 +410,54 @@ final class MailboxStore {
 
     func clearSelection() { selectedIDs.removeAll() }
 
+    var snoozableThread: MailThread? {
+        guard targets.count == 1, let id = targets.first, let thread = threads[id],
+              thread.split != nil, snoozedUntil[id] == nil else { return nil }
+        return thread
+    }
+
+    func snooze(_ id: String, until date: Date) {
+        guard date > Date(), threads[id]?.split != nil, snoozedUntil[id] == nil else { return }
+        var updated = snoozedUntil
+        updated[id] = date
+        do {
+            if let credentials {
+                try Keychain.save(JSONEncoder().encode(updated), as: snoozeKey(for: credentials))
+            }
+        } catch {
+            report(error, fallback: "Hypermail couldn’t save the snooze.")
+            return
+        }
+        let previous = visibleThreads.map(\.id)
+        snoozedUntil = updated
+        if navigation.threadID == id { navigation.back() }
+        selectNearest(previous: previous)
+        notice = "Snoozed until \(date.formatted(date: .abbreviated, time: .shortened))."
+        scheduleSnoozeWake()
+    }
+
+    private func snoozeKey(for credentials: GoogleCredentials) -> String {
+        "snoozes:\(credentials.subject)"
+    }
+
+    private func scheduleSnoozeWake() {
+        snoozeTimer?.cancel()
+        guard let next = snoozedUntil.values.min() else { return }
+        snoozeTimer = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(max(0, min(60, next.timeIntervalSinceNow)))) }
+            catch { return }
+            guard let self else { return }
+            let now = Date()
+            let remaining = snoozedUntil.filter { $0.value > now }
+            if remaining.count != snoozedUntil.count {
+                let previous = visibleThreads.map(\.id)
+                snoozedUntil = remaining
+                selectNearest(previous: previous)
+            }
+            scheduleSnoozeWake()
+        }
+    }
+
     func loadBodies(for id: String) async {
         guard let api, let thread = threads[id], thread.messages.contains(where: { bodies[$0.id] == nil }) else { return }
         let account = generation
@@ -410,6 +479,18 @@ final class MailboxStore {
         return targets.contains { !(threads[$0]?.changes(for: action).isEmpty ?? true) }
     }
 
+    var canMarkUnreadAndReturn: Bool {
+        guard let thread = currentThread, !isApplying else { return false }
+        return thread.isUnread || canPerform(.markUnread)
+    }
+
+    func markUnreadAndReturn() {
+        guard canMarkUnreadAndReturn, let thread = currentThread else { return }
+        if !thread.isUnread { triage(.markUnread) }
+        if case .inbox = navigation.view { back() }
+        else { show(.inbox(thread.split ?? .important)) }
+    }
+
     func triage(_ action: TriageAction) {
         guard canPerform(action) else { return }
         let title: String
@@ -417,6 +498,7 @@ final class MailboxStore {
         case .done: title = "Marked Done"
         case .notDone: title = "Moved to inbox"
         case .toggleUnread: title = "Read status updated"
+        case .markUnread: title = "Marked unread"
         case .toggleStar: title = "Star updated"
         }
         let changes = targets.compactMap { id -> (String, [LabelChange])? in
@@ -453,7 +535,7 @@ final class MailboxStore {
             requestScroll(to: navigation.selection)
         }
 
-        Task {
+        Task { [self] in
             defer { if account == generation { isApplying = false } }
             do {
                 if let api {
@@ -497,6 +579,7 @@ final class MailboxStore {
         if view == .search, query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return [] }
         let confirmedIDs = remoteIDs[view] ?? []
         return threads.values.filter { thread in
+            if case .inbox = view, snoozedUntil[thread.id] != nil { return false }
             if view == .search {
                 return confirmedIDs.contains(thread.id) || (view.includes(thread) && thread.matches(query, bodies: bodies))
             }
@@ -569,6 +652,7 @@ final class MailboxStore {
         revision = 0
         cacheTask?.cancel()
         undoTimer?.cancel()
+        snoozeTimer?.cancel()
         undoOperation = nil
         undoTitle = nil
         notice = nil
@@ -580,6 +664,7 @@ final class MailboxStore {
         lastSync = nil
         labels = []
         threads.removeAll()
+        snoozedUntil.removeAll()
         bodies.removeAll()
         remoteIDs.removeAll()
         pages.removeAll()

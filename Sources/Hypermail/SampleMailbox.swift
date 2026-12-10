@@ -48,6 +48,7 @@ enum SampleMailbox {
     ]
 
     private static let now = Date()
+    private static let followUp = "Thursday morning works for me. I’ll confirm which room we can use."
 
     static let threads: [MailThread] = letters.enumerated().map { index, letter in
         let date = now.addingTimeInterval(-Double(index + 1) * 1720)
@@ -60,6 +61,9 @@ enum SampleMailbox {
                                  snippet: letter.text.split(whereSeparator: \.isNewline).joined(separator: " "))
         var messages = [latest]
         if index == 0 {
+            messages.insert(MailMessage(id: "sample-follow-up", labels: labels, sender: letter.sender,
+                                        recipient: "sam@example.com", subject: letter.subject,
+                                        date: date.addingTimeInterval(-3_600), snippet: followUp), at: 0)
             messages.insert(MailMessage(id: "sample-first", labels: ["SENT"], sender: "Sam <sam@example.com>",
                                         recipient: "mara@example.com", subject: letter.subject,
                                         date: date.addingTimeInterval(-86_400),
@@ -71,6 +75,7 @@ enum SampleMailbox {
     static var bodies: [String: String] {
         var values = Dictionary(uniqueKeysWithValues: letters.enumerated().map { ("sample-message-\($0.offset)", $0.element.text) })
         values["sample-first"] = "Hi Mara,\n\nCould we look at the floor plan together this week? Thursday morning would be ideal.\n\nSam"
+        values["sample-follow-up"] = followUp
         return values
     }
 }

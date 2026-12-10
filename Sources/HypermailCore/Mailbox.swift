@@ -51,6 +51,11 @@ public struct MailThread: Identifiable, Codable, Equatable, Sendable {
     public var latest: MailMessage? { messages.last }
     public var subject: String { messages.last(where: { !$0.subject.isEmpty })?.subject ?? "(No subject)" }
     public var isUnread: Bool { messages.contains(where: \.isUnread) }
+    public var unreadCount: Int {
+        messages.reduce(into: 0) { count, message in
+            if message.isUnread { count += 1 }
+        }
+    }
     public var initialMessageID: String? { messages.last(where: \.isUnread)?.id ?? latest?.id }
 
     public var split: InboxSplit? {
@@ -87,6 +92,9 @@ public struct MailThread: Identifiable, Codable, Equatable, Sendable {
                     LabelChange(messageID: $0.id, label: "UNREAD", add: false)
                 }
             }
+            return changes(for: .markUnread)
+        case .markUnread:
+            guard !isUnread else { return [] }
             return eligible.suffix(1).map { LabelChange(messageID: $0.id, label: "UNREAD", add: true) }
         case .toggleStar:
             let starred = eligible.filter { $0.labels.contains("STARRED") }
@@ -112,7 +120,27 @@ public struct MailThread: Identifiable, Codable, Equatable, Sendable {
 }
 
 public enum TriageAction: Hashable, Sendable {
-    case done, notDone, toggleUnread, toggleStar
+    case done, notDone, toggleUnread, markUnread, toggleStar
+}
+
+public enum SnoozePreset: CaseIterable, Hashable, Sendable {
+    case tomorrow, inTwoDays, inThreeDays, nextWeek
+
+    public func date(relativeTo now: Date, calendar: Calendar = .current) -> Date? {
+        let today = calendar.startOfDay(for: now)
+        let days: Int
+        switch self {
+        case .tomorrow: days = 1
+        case .inTwoDays: days = 2
+        case .inThreeDays: days = 3
+        case .nextWeek:
+            let weekday = calendar.component(.weekday, from: today)
+            let daysUntilMonday = (2 - weekday + 7) % 7
+            days = daysUntilMonday == 0 ? 7 : daysUntilMonday
+        }
+        guard let day = calendar.date(byAdding: .day, value: days, to: today) else { return nil }
+        return calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day)
+    }
 }
 
 public struct LabelChange: Equatable, Sendable {
@@ -201,6 +229,7 @@ public enum MailboxView: Hashable, Sendable {
 
 public struct MailboxNavigation: Sendable {
     public private(set) var view: MailboxView = .inbox(.important)
+    public private(set) var lastInboxSplit: InboxSplit = .important
     public private(set) var threadID: String?
     private var selections: [MailboxView: String] = [:]
     private var anchors: [MailboxView: String] = [:]
@@ -211,6 +240,7 @@ public struct MailboxNavigation: Sendable {
 
     public mutating func show(_ view: MailboxView) {
         self.view = view
+        if case .inbox(let split) = view { lastInboxSplit = split }
         threadID = nil
     }
 

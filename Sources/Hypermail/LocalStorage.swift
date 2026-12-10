@@ -6,6 +6,31 @@ import Security
 import HypermailCore
 #endif
 
+extension GoogleClient {
+    static func configured() throws -> Self {
+        if let client = try fromEnvironment(ProcessInfo.processInfo.environment)
+            ?? fromLocalConfiguration()
+            ?? fromEnvironment(Bundle.main.infoDictionary?.compactMapValues { $0 as? String } ?? [:]) {
+            return client
+        }
+        if let data = try Keychain.load("google-client") {
+            return try JSONDecoder().decode(Self.self, from: data)
+        }
+        throw OAuthError.missingClientID
+    }
+
+    private static func fromLocalConfiguration() throws -> Self? {
+        let file = URL.applicationSupportDirectory
+            .appendingPathComponent("Hypermail", isDirectory: true)
+            .appendingPathComponent(".env", isDirectory: false)
+        do {
+            return try fromDotEnv(String(contentsOf: file, encoding: .utf8))
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
+        }
+    }
+}
+
 enum Keychain {
     struct Failure: LocalizedError {
         let status: OSStatus

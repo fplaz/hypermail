@@ -1,0 +1,4 @@
+INFOPLIST_FILE = Config/Info.plist
+HYPERMAIL_GOOGLE_CLIENT_ID =
+HYPERMAIL_GOOGLE_CLIENT_SECRET =
+#include? "Google.local.xcconfig"

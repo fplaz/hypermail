@@ -53,6 +53,18 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		E853924BC4674A448118592D /* Google.xcconfig */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.xcconfig;
+			path = Google.xcconfig;
+			sourceTree = "<group>";
+		};
+		56101DD29D694CEBA9743CBC /* Info.plist */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = Info.plist;
+			sourceTree = "<group>";
+		};
 		FB2758C804742D568C358341 /* BrowserSignIn.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -142,8 +154,18 @@
 			isa = PBXGroup;
 			children = (
 				1E0A33DAD39660474CE73E59 /* Sources */,
+				104611B2C071479CB508092A /* Config */,
 				FBDC4F23F93125BBEEAE800C /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		104611B2C071479CB508092A /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				E853924BC4674A448118592D /* Google.xcconfig */,
+				56101DD29D694CEBA9743CBC /* Info.plist */,
+			);
+			path = Config;
 			sourceTree = "<group>";
 		};
 		1E0A33DAD39660474CE73E59 /* Sources */ = {
@@ -280,6 +302,7 @@
 		};
 		59E1BEE911F66DA37FEBACDC /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = E853924BC4674A448118592D /* Google.xcconfig */;
 			buildSettings = {
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
@@ -298,6 +321,7 @@
 		};
 		F4C425279CD5DDD18FD6DC6D /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = E853924BC4674A448118592D /* Google.xcconfig */;
 			buildSettings = {
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;

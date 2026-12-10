@@ -106,26 +106,36 @@ private struct ThreadRow: View {
     var body: some View {
         let theme = MailTheme(dark: scheme == .dark)
         let message = thread.latest
+        let unreadCount = thread.unreadCount
+        let isUnread = unreadCount > 0
         HStack(spacing: 10) {
-            Group {
+            HStack(spacing: 4) {
+                if isUnread {
+                    Text(unreadCount.formatted())
+                        .font(.system(size: 11, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(theme.accent)
+                        .padding(.horizontal, 6)
+                        .frame(minWidth: 21, minHeight: 18)
+                        .background(theme.accentBackground, in: Capsule())
+                }
                 if selected {
                     Image(systemName: "checkmark.square.fill")
                         .font(.system(size: 12))
                         .foregroundStyle(theme.accent)
-                } else {
-                    Circle().fill(thread.isUnread ? theme.accent : .clear).frame(width: 6, height: 6)
                 }
             }
-            .frame(width: 12)
+            .frame(minWidth: 21, alignment: .leading)
+            .fixedSize(horizontal: true, vertical: false)
             .accessibilityHidden(true)
             Text(message?.displaySender ?? "Unknown sender")
-                .font(.system(size: 13, weight: thread.isUnread ? .semibold : .medium))
+                .font(.system(size: 13, weight: isUnread ? .semibold : .medium))
                 .foregroundStyle(theme.text)
                 .frame(width: 148, alignment: .leading)
                 .lineLimit(1)
             HStack(spacing: 8) {
                 Text(thread.subject)
-                    .font(.system(size: 13, weight: thread.isUnread ? .semibold : .medium))
+                    .font(.system(size: 13, weight: isUnread ? .semibold : .medium))
                     .foregroundStyle(theme.text)
                     .lineLimit(1)
                     .layoutPriority(1)
@@ -158,8 +168,9 @@ private struct ThreadRow: View {
         .background(focusedRow || selected ? theme.selected : (hovering ? theme.elevated : .clear),
                     in: RoundedRectangle(cornerRadius: 6))
         .onHover { hovering = $0 }
+        .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected || focusedRow ? .isSelected : [])
-        .accessibilityHint(thread.isUnread ? "Unread conversation" : "Read conversation")
+        .accessibilityValue(isUnread ? (unreadCount == 1 ? "1 unread message" : "\(unreadCount.formatted()) unread messages") : "Read conversation")
     }
 }
 
@@ -168,8 +179,10 @@ struct ThreadReader: View {
     let store: MailboxStore
     let thread: MailThread
     let activeMessage: String?
+    let expanded: Set<String>
+    let scrollRequest: Int
+    let toggleMessage: (String) -> Void
     @Environment(\.colorScheme) private var scheme
-    @State private var expanded = Set<String>()
     @State private var retry = 0
 
     private struct BodyRequest: Hashable {
@@ -205,13 +218,9 @@ struct ThreadReader: View {
                 .padding(.bottom, 40)
                 .frame(maxWidth: .infinity)
             }
-            .onAppear {
-                if let id = thread.initialMessageID { expanded.insert(id) }
-            }
-            .onChange(of: activeMessage) { _, id in
-                if let id {
-                    expanded.insert(id)
-                    proxy.scrollTo(id, anchor: .top)
+            .onChange(of: scrollRequest) { _, _ in
+                if let activeMessage, thread.messages.contains(where: { $0.id == activeMessage }) {
+                    proxy.scrollTo(activeMessage, anchor: .top)
                 }
             }
         }
@@ -222,11 +231,15 @@ struct ThreadReader: View {
         HStack(spacing: 8) {
             if thread.split != nil {
                 Button { store.triage(.done) } label: {
-                    Label("Mark Done", systemImage: "checkmark").labelStyle(.titleAndIcon)
+                    HStack(spacing: 6) {
+                        Text("Mark Done")
+                        KeyCaps(label: "⌘E").accessibilityHidden(true)
+                    }
                 }
                 .controlSize(.regular)
+                .keyboardShortcut("e", modifiers: .command)
                 .disabled(!store.canPerform(.done))
-                .help("Mark Done (E)")
+                .help("Mark Done (⌘E)")
             }
             Menu {
                 Button(thread.isUnread ? "Mark Read" : "Mark Unread") { store.triage(.toggleUnread) }
@@ -244,11 +257,11 @@ struct ThreadReader: View {
     }
 
     private func messageCard(_ message: MailMessage, theme: MailTheme) -> some View {
+        let isActive = activeMessage == message.id
         let isExpanded = expanded.contains(message.id)
         return VStack(alignment: .leading, spacing: 0) {
             Button {
-                if isExpanded { expanded.remove(message.id) }
-                else { expanded.insert(message.id) }
+                toggleMessage(message.id)
             } label: {
                 HStack(spacing: 11) {
                     Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
@@ -275,6 +288,7 @@ struct ThreadReader: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityAddTraits(isActive ? .isSelected : [])
             .accessibilityHint(isExpanded ? "Collapse message" : "Expand message")
             if isExpanded {
                 Rectangle().fill(theme.line).frame(height: 1)
@@ -306,7 +320,11 @@ struct ThreadReader: View {
             }
         }
         .background(theme.elevated, in: RoundedRectangle(cornerRadius: 8))
-        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(theme.line) }
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(isActive ? theme.accent.opacity(0.65) : theme.line)
+                .allowsHitTesting(false)
+        }
     }
 }
 #endif

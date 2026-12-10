@@ -57,6 +57,47 @@ final class MailboxTests: XCTestCase {
         XCTAssertEqual(navigation.anchor, "other-anchor")
     }
 
+    func testMarkUnreadSetsUnreadWithoutTogglingAnUnreadThreadBack() {
+        var thread = MailThread(id: "x", messages: [
+            message("a", labels: ["INBOX"]),
+            message("b", labels: ["INBOX", "STARRED"]),
+            message("c", labels: ["DRAFT"])
+        ])
+
+        let edits = thread.changes(for: .markUnread)
+        XCTAssertEqual(edits, [LabelChange(messageID: "b", label: "UNREAD", add: true)])
+        thread.apply(edits)
+        XCTAssertTrue(thread.isUnread)
+        XCTAssertTrue(thread.changes(for: .markUnread).isEmpty)
+        XCTAssertEqual(thread.changes(for: .toggleUnread), edits.map(\.inverse))
+        XCTAssertEqual(thread.messages[1].labels, ["INBOX", "STARRED", "UNREAD"])
+    }
+
+    func testUnreadCountTracksMessageLabelChanges() {
+        var thread = MailThread(id: "x", messages: [
+            message("a", labels: ["INBOX"]),
+            message("b", labels: ["INBOX", "UNREAD"]),
+            message("c", labels: ["INBOX", "UNREAD"])
+        ])
+
+        XCTAssertEqual(thread.unreadCount, 2)
+        thread.apply([LabelChange(messageID: "b", label: "UNREAD", add: false)])
+        XCTAssertEqual(thread.unreadCount, 1)
+        thread.apply(thread.changes(for: .toggleUnread))
+        XCTAssertEqual(thread.unreadCount, 0)
+    }
+
+    func testLastInboxSplitSurvivesMailboxNavigation() {
+        var navigation = MailboxNavigation()
+        XCTAssertEqual(navigation.lastInboxSplit, .important)
+        navigation.show(.inbox(.other))
+        navigation.show(.sent)
+        navigation.show(.search)
+        XCTAssertEqual(navigation.lastInboxSplit, .other)
+        navigation.show(.inbox(.important))
+        XCTAssertEqual(navigation.lastInboxSplit, .important)
+    }
+
     func testRemovalAdvancesToNextRowAndLastRowFallsBack() {
         var navigation = MailboxNavigation()
         navigation.open("middle")
@@ -65,6 +106,29 @@ final class MailboxTests: XCTestCase {
         XCTAssertEqual(navigation.selection, "last")
         navigation.reconcile(previous: ["first", "last"], current: ["first"])
         XCTAssertEqual(navigation.selection, "first")
+    }
+
+    func testSnoozePresetsKeepLocalNineAMAcrossDaylightSaving() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
+        let saturday = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 3, day: 7, hour: 22)))
+
+        for (preset, day) in zip(SnoozePreset.allCases, [8, 9, 10, 9]) {
+            let expected = calendar.date(from: DateComponents(year: 2026, month: 3, day: day, hour: 9))
+            XCTAssertEqual(preset.date(relativeTo: saturday, calendar: calendar), expected)
+        }
+    }
+
+    func testNextWeekUsesTheFirstMondayAfterToday() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let sunday = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 6)))
+        let monday = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 7)))
+
+        XCTAssertEqual(SnoozePreset.nextWeek.date(relativeTo: sunday, calendar: calendar),
+                       calendar.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 9)))
+        XCTAssertEqual(SnoozePreset.nextWeek.date(relativeTo: monday, calendar: calendar),
+                       calendar.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 9)))
     }
 
     func testTextFallbackShowsContentWithoutActiveMarkup() {

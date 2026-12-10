@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+
+import fcntl
+from pathlib import Path
+import signal
+import subprocess
+import time
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PROJECT = ROOT / "Hypermail.xcodeproj"
+BUILD = ROOT / ".build" / "dev-preview"
+BUILD_LOG = BUILD / "build.log"
+APP = BUILD / "Build" / "Products" / "Debug" / "HypermailPreview.app"
+EXECUTABLE = APP / "Contents" / "MacOS" / "HypermailPreview"
+
+
+def source_snapshot():
+    paths = [PROJECT / "project.pbxproj", ROOT / "Config" / "Google.xcconfig", ROOT / "Config" / "Info.plist"]
+    paths += list(PROJECT.glob("xcshareddata/xcschemes/*.xcscheme"))
+    paths += list((ROOT / "Sources").rglob("*.swift"))
+    snapshot = []
+    for path in sorted(paths):
+        try:
+            info = path.stat()
+        except FileNotFoundError:
+            continue
+        snapshot.append((path, info.st_mtime_ns, info.st_size))
+    return snapshot
+
+
+def build_preview():
+    with BUILD_LOG.open("w") as log:
+        result = subprocess.run([
+            "xcodebuild", "-project", str(PROJECT), "-scheme", "Hypermail",
+            "-configuration", "Debug", "-destination", "platform=macOS",
+            "-derivedDataPath", str(BUILD), "-quiet", "build",
+            "PRODUCT_NAME=HypermailPreview", "PRODUCT_BUNDLE_IDENTIFIER=com.hypermail.preview",
+            "HYPERMAIL_GOOGLE_CLIENT_ID=", "HYPERMAIL_GOOGLE_CLIENT_SECRET=",
+        ], cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)
+    return result.returncode == 0
+
+
+def stop_preview(process):
+    if process is None or process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
+def watch():
+    preview = None
+    previous = None
+    try:
+        while True:
+            current = source_snapshot()
+            if current != previous:
+                previous = current
+                print("Building Hypermail Preview…", flush=True)
+                if build_preview():
+                    stop_preview(preview)
+                    preview = subprocess.Popen([str(EXECUTABLE)], cwd=ROOT, stdin=subprocess.DEVNULL)
+                    print("Hypermail Preview opened. Watching for source changes.", flush=True)
+                else:
+                    print(f"Build failed. See {BUILD_LOG}. Retrying on the next source change.", flush=True)
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stop_preview(preview)
+
+
+def request_stop(_signal, _frame):
+    raise KeyboardInterrupt
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, request_stop)
+    BUILD.mkdir(parents=True, exist_ok=True)
+    with (BUILD / "watch.lock").open("w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit("Hypermail Preview is already watching this checkout.") from None
+        watch()
