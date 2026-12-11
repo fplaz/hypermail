@@ -101,6 +101,7 @@ private struct ThreadRow: View {
     let focusedRow: Bool
     let selected: Bool
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.mailTypography) private var typography
     @State private var hovering = false
 
     var body: some View {
@@ -112,7 +113,7 @@ private struct ThreadRow: View {
             HStack(spacing: 4) {
                 if isUnread {
                     Text(unreadCount.formatted())
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(typography.font(size: 11, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(theme.accent)
                         .padding(.horizontal, 6)
@@ -129,19 +130,19 @@ private struct ThreadRow: View {
             .fixedSize(horizontal: true, vertical: false)
             .accessibilityHidden(true)
             Text(message?.displaySender ?? "Unknown sender")
-                .font(.system(size: 13, weight: isUnread ? .semibold : .medium))
+                .font(typography.font(size: 13, weight: isUnread ? .semibold : .medium))
                 .foregroundStyle(theme.text)
                 .frame(width: 148, alignment: .leading)
                 .lineLimit(1)
             HStack(spacing: 8) {
                 Text(thread.subject)
-                    .font(.system(size: 13, weight: isUnread ? .semibold : .medium))
+                    .font(typography.font(size: 13, weight: isUnread ? .semibold : .medium))
                     .foregroundStyle(theme.text)
                     .lineLimit(1)
                     .layoutPriority(1)
                 if let snippet = message?.snippet, !snippet.isEmpty {
                     Text(snippet)
-                        .font(.system(size: 12))
+                        .font(typography.font(size: 12))
                         .foregroundStyle(theme.subdued)
                         .lineLimit(1)
                 }
@@ -156,7 +157,7 @@ private struct ThreadRow: View {
             if let date = message?.date {
                 Text(date.formatted(Calendar.current.isDateInToday(date)
                                     ? .dateTime.hour().minute() : .dateTime.month(.abbreviated).day()))
-                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .font(typography.font(size: 11, weight: .medium, design: .monospaced))
                     .foregroundStyle(theme.muted)
                     .lineLimit(1)
                     .frame(minWidth: 60, alignment: .trailing)
@@ -183,6 +184,7 @@ struct ThreadReader: View {
     let scrollRequest: Int
     let toggleMessage: (String) -> Void
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.mailTypography) private var typography
     @State private var retry = 0
 
     private struct BodyRequest: Hashable {
@@ -197,7 +199,7 @@ struct ThreadReader: View {
                 VStack(alignment: .leading, spacing: 22) {
                     HStack(alignment: .firstTextBaseline, spacing: 14) {
                         Text(thread.subject)
-                            .font(.system(size: 33, weight: .regular, design: .serif))
+                            .font(typography.font(size: 33, design: .serif))
                             .tracking(-0.85)
                             .foregroundStyle(theme.text)
                             .textSelection(.enabled)
@@ -270,17 +272,17 @@ struct ThreadReader: View {
                         .frame(width: 10)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(message.displaySender).font(.system(size: 13, weight: .semibold)).foregroundStyle(theme.text)
+                        Text(message.displaySender).font(typography.font(size: 13, weight: .semibold)).foregroundStyle(theme.text)
                         if !isExpanded {
-                            Text(message.snippet).lineLimit(1).foregroundStyle(theme.subdued).font(.system(size: 12))
+                            Text(message.snippet).lineLimit(1).foregroundStyle(theme.subdued).font(typography.font(size: 12))
                         } else if !message.recipient.isEmpty {
-                            Text("To \(message.recipient)").foregroundStyle(theme.subdued).font(.system(size: 11))
+                            Text("To \(message.recipient)").foregroundStyle(theme.subdued).font(typography.font(size: 11))
                                 .lineLimit(1)
                         }
                     }
                     Spacer()
                     Text(message.date.formatted(date: .abbreviated, time: .shortened))
-                        .font(.system(size: 11))
+                        .font(typography.font(size: 11))
                         .foregroundStyle(theme.muted)
                         .lineLimit(1)
                 }
@@ -296,16 +298,16 @@ struct ThreadReader: View {
                     if let body = store.bodies[message.id] {
                         let content = body.isEmpty ? message.snippet : body
                         Text(verbatim: content.isEmpty ? "This message has no text body." : content)
-                            .font(.system(size: 14))
+                            .font(typography.font(size: 14))
                             .foregroundStyle(theme.text)
                             .lineSpacing(5)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     } else if let bodyFailure = store.bodyFailure {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(bodyFailure).foregroundStyle(theme.muted).font(.system(size: 13))
+                            Text(bodyFailure).foregroundStyle(theme.muted).font(typography.font(size: 13))
                             if !message.snippet.isEmpty {
-                                Text(verbatim: message.snippet).foregroundStyle(theme.text).font(.system(size: 13))
+                                Text(verbatim: message.snippet).foregroundStyle(theme.text).font(typography.font(size: 13))
                             }
                             Button("Try Again") { retry += 1 }
                         }

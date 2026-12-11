@@ -8,10 +8,14 @@ import HypermailCore
 struct HypermailWindow: View {
     let store: MailboxStore
     @Environment(\.colorScheme) private var scheme
+    @AppStorage("appearance.colorScheme") private var colorScheme: MailColorScheme = .system
+    @AppStorage("appearance.fontSize") private var fontSize: MailFontSize = .medium
+    @AppStorage("appearance.fontFamily") private var fontFamily: MailFontFamily = .system
     @FocusState private var focus: Focus?
     @State private var palette: Palette?
     @State private var focusBeforePalette: Focus?
     @State private var showSettings = false
+    @State private var settingsSection: SettingsSection = .shortcuts
     @State private var confirmDisconnect = false
     @State private var snoozingThread: MailThread?
     @State private var activeMessage: String?
@@ -20,6 +24,18 @@ struct HypermailWindow: View {
 
     fileprivate enum Focus: Hashable { case content, search, palette }
     fileprivate enum Palette: Hashable { case commands, destinations }
+    private enum SettingsSection: String, CaseIterable {
+        case shortcuts = "Shortcuts"
+        case appearance = "Appearance"
+
+        var symbol: String {
+            switch self {
+            case .shortcuts: "keyboard"
+            case .appearance: "circle.lefthalf.filled"
+            }
+        }
+    }
+
     private struct BrowseRequest: Hashable {
         let view: MailboxView
         let query: String
@@ -27,6 +43,7 @@ struct HypermailWindow: View {
     }
 
     private var theme: MailTheme { MailTheme(dark: scheme == .dark) }
+    private var typography: MailTypography { MailTypography(size: fontSize, family: fontFamily) }
 
     var body: some View {
         ZStack {
@@ -60,12 +77,18 @@ struct HypermailWindow: View {
         }
         .sheet(isPresented: $showSettings, onDismiss: {
             focus = store.navigation.view == .search && store.currentThread == nil ? .search : .content
-        }) { settingsPane }
+        }) {
+            settingsPane.preferredColorScheme(colorScheme.preferredScheme)
+        }
         .sheet(item: $snoozingThread, onDismiss: { focus = .content }) { thread in
             SnoozeDialog(subject: thread.subject) { date in
                 store.snooze(thread.id, until: date)
             }
+            .preferredColorScheme(colorScheme.preferredScheme)
         }
+        .font(typography.bodyFont)
+        .environment(\.mailTypography, typography)
+        .preferredColorScheme(colorScheme.preferredScheme)
     }
 
     private var workspace: some View {
@@ -110,7 +133,7 @@ struct HypermailWindow: View {
                     Text("Commands").fontWeight(.medium)
                     KeyCaps(label: "⌘K")
                 }
-                .font(.system(size: 12))
+                .font(typography.font(size: 12))
                 .padding(.horizontal, 8)
                 .frame(height: 30)
                 .background(theme.elevated, in: RoundedRectangle(cornerRadius: 6))
@@ -134,7 +157,7 @@ struct HypermailWindow: View {
                 .background(theme.accentBackground, in: RoundedRectangle(cornerRadius: 7))
                 .accessibilityHidden(true)
             Text("Hypermail")
-                .font(.system(size: 16, weight: .semibold))
+                .font(typography.font(size: 16, weight: .semibold))
                 .tracking(-0.45)
                 .foregroundStyle(theme.text)
         }
@@ -147,7 +170,7 @@ struct HypermailWindow: View {
                 Image(systemName: "magnifyingglass").foregroundStyle(theme.muted)
                 TextField("Search mail", text: Binding(get: { store.query }, set: { store.setQuery($0) }))
                     .textFieldStyle(.plain)
-                    .font(.system(size: 18, weight: .medium))
+                    .font(typography.font(size: 18, weight: .medium))
                     .focused($focus, equals: .search)
                     .onSubmit {
                         if let id = store.navigation.selection {
@@ -172,11 +195,11 @@ struct HypermailWindow: View {
                     } label: {
                         let active = split == selected
                         HStack(spacing: 7) {
-                            Text(split.rawValue).font(.system(size: 14, weight: active ? .semibold : .medium))
+                            Text(split.rawValue).font(typography.font(size: 14, weight: active ? .semibold : .medium))
                             let count = store.count(in: split)
                             if count > 0 {
                                 Text(count.formatted())
-                                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                    .font(typography.font(size: 11, weight: .medium, design: .monospaced))
                                     .foregroundStyle(active ? theme.accent : theme.muted)
                             }
                         }
@@ -198,7 +221,7 @@ struct HypermailWindow: View {
             .background(alignment: .bottom) { Rectangle().fill(theme.line.opacity(0.65)).frame(height: 1) }
         } else {
             HStack {
-                Text(store.navigation.view.title).font(.system(size: 21, weight: .semibold))
+                Text(store.navigation.view.title).font(typography.font(size: 21, weight: .semibold))
                 Spacer()
                 Button("Inbox") { go(to: .inbox(.important)) }
                     .buttonStyle(.plain).foregroundStyle(theme.accent)
@@ -220,11 +243,11 @@ struct HypermailWindow: View {
                 .accessibilityHidden(true)
             VStack(spacing: 10) {
                 Text("Hypermail")
-                    .font(.system(size: 42, weight: .regular, design: .serif))
+                    .font(typography.font(size: 42, design: .serif))
                     .tracking(-1.4)
                     .foregroundStyle(theme.text)
                 Text("Connect Gmail to read and triage your mail.\nYour Mac connects directly to Google.")
-                    .font(.system(size: 14))
+                    .font(typography.font(size: 14))
                     .foregroundStyle(theme.muted)
                     .multilineTextAlignment(.center)
                     .lineSpacing(4)
@@ -247,13 +270,13 @@ struct HypermailWindow: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(theme.accent)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(typography.font(size: 13, weight: .medium))
                     .padding(.top, 4)
                 }
             }
             if let notice = store.notice {
                 Text(notice)
-                    .font(.system(size: 12))
+                    .font(typography.font(size: 12))
                     .foregroundStyle(theme.accent)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 380)
@@ -309,7 +332,7 @@ struct HypermailWindow: View {
                 .accessibilityLabel("Refresh Gmail")
             }
         }
-        .font(.system(size: 11))
+        .font(typography.font(size: 11))
         .padding(.horizontal, 30)
         .frame(minHeight: 37)
         .background(alignment: .top) { Rectangle().fill(theme.line).frame(height: 1) }
@@ -352,7 +375,7 @@ struct HypermailWindow: View {
             PaletteCommand("Go to...", icon: "arrow.turn.down.right", key: "G", keywords: "mailbox folder") {
                 openPalette(.destinations)
             },
-            PaletteCommand("Settings", icon: "gearshape", key: "T", keywords: "preferences keyboard shortcuts") {
+            PaletteCommand("Settings", icon: "gearshape", key: "T", keywords: "preferences keyboard shortcuts appearance theme typography font") {
                 showSettings = true
             }
         ]
@@ -403,22 +426,33 @@ struct HypermailWindow: View {
 
     private var settingsPane: some View {
         HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text("Settings")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(typography.font(size: 16, weight: .semibold))
                     .padding(.horizontal, 8)
+                    .padding(.bottom, 10)
                     .accessibilityAddTraits(.isHeader)
-                Label("Shortcuts", systemImage: "keyboard")
-                    .font(.system(size: 13, weight: .semibold))
-                    .padding(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(theme.selected, in: RoundedRectangle(cornerRadius: 6))
-                    .accessibilityAddTraits(.isSelected)
+                ForEach(SettingsSection.allCases, id: \.self) { section in
+                    let isSelected = section == settingsSection
+                    Button {
+                        settingsSection = section
+                    } label: {
+                        Label(section.rawValue, systemImage: section.symbol)
+                            .font(typography.font(size: 13, weight: isSelected ? .semibold : .regular))
+                            .lineLimit(1)
+                            .padding(8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(isSelected ? theme.selected : .clear, in: RoundedRectangle(cornerRadius: 6))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
                 Spacer(minLength: 0)
             }
             .padding(12)
             .padding(.top, 6)
-            .frame(width: 156)
+            .frame(width: 188)
             .frame(maxHeight: .infinity, alignment: .topLeading)
             .background(theme.elevated)
 
@@ -426,8 +460,8 @@ struct HypermailWindow: View {
 
             VStack(spacing: 0) {
                 HStack {
-                    Text("Shortcuts")
-                        .font(.system(size: 18, weight: .semibold))
+                    Text(settingsSection.rawValue)
+                        .font(typography.font(size: 18, weight: .semibold))
                         .accessibilityAddTraits(.isHeader)
                     Spacer()
                     MailIconButton(label: "Close Settings", symbol: "xmark") { showSettings = false }
@@ -439,11 +473,18 @@ struct HypermailWindow: View {
                 Divider().overlay(theme.line)
 
                 ScrollView {
-                    shortcutList.padding(22)
+                    Group {
+                        switch settingsSection {
+                        case .shortcuts: shortcutList
+                        case .appearance:
+                            AppearanceSettings(colorScheme: $colorScheme, fontSize: $fontSize, fontFamily: $fontFamily)
+                        }
+                    }
+                    .padding(22)
                 }
             }
         }
-        .frame(width: 850, height: 920)
+        .frame(width: 680, height: 520)
         .foregroundStyle(theme.text)
         .background(theme.canvas)
     }
@@ -483,7 +524,7 @@ struct HypermailWindow: View {
     private func shortcutSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             Text(title)
-                .font(.system(size: 14, weight: .semibold))
+                .font(typography.font(size: 14, weight: .semibold))
                 .accessibilityAddTraits(.isHeader)
             VStack(alignment: .leading, spacing: 14, content: content)
                 .padding(16)
@@ -494,7 +535,7 @@ struct HypermailWindow: View {
 
     private func shortcut(_ title: String, _ key: String) -> some View {
         HStack {
-            Text(title).font(.system(size: 13))
+            Text(title).font(typography.font(size: 13))
             Spacer()
             KeyCaps(label: key)
         }
@@ -636,14 +677,57 @@ struct PaletteCommand {
     }
 }
 
+private let mailMenuOptionHeight: CGFloat = 36
+
+private struct MailMenuOption<Trailing: View>: View {
+    let index: Int
+    let title: String
+    let icon: String
+    let selected: Int
+    @Binding var hovered: Int?
+    let action: () -> Void
+    @ViewBuilder let trailing: () -> Trailing
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.mailTypography) private var typography
+
+    var body: some View {
+        let theme = MailTheme(dark: scheme == .dark)
+        let highlighted = index == (hovered ?? selected)
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .foregroundStyle(theme.subdued)
+                    .frame(width: 17)
+                    .accessibilityHidden(true)
+                Text(title).fontWeight(highlighted ? .semibold : .regular)
+                Spacer()
+                trailing().font(typography.font(size: 12)).foregroundStyle(theme.muted)
+            }
+            .font(typography.font(size: 13))
+            .padding(.horizontal, 9)
+            .frame(height: mailMenuOptionHeight)
+            .contentShape(Rectangle())
+            .background(highlighted ? theme.selected : .clear, in: RoundedRectangle(cornerRadius: 5))
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in
+            if inside { hovered = index }
+            else if hovered == index { hovered = nil }
+        }
+        .accessibilityAddTraits(index == selected ? .isSelected : [])
+    }
+}
+
 private struct CommandPalette: View {
     let commands: [PaletteCommand]
     let kind: HypermailWindow.Palette
     let dismiss: () -> Void
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.mailTypography) private var typography
     @FocusState.Binding var focus: HypermailWindow.Focus?
     @State private var query = ""
     @State private var selected = 0
+    @State private var hovered: Int?
 
     private var filtered: [PaletteCommand] {
         let words = query.split(whereSeparator: \.isWhitespace)
@@ -663,7 +747,7 @@ private struct CommandPalette: View {
                     .foregroundStyle(theme.accent)
                 TextField(kind == .destinations ? "Find a mailbox" : "Type a command", text: $query)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 16))
+                    .font(typography.font(size: 16))
                     .focused($focus, equals: .palette)
                     .onSubmit {
                         if filtered.indices.contains(selected) { run(filtered[selected]) }
@@ -680,7 +764,7 @@ private struct CommandPalette: View {
             Rectangle().fill(theme.line).frame(height: 1)
             if filtered.isEmpty {
                 Text(kind == .destinations ? "No matching mailboxes" : "No matching commands")
-                    .font(.system(size: 13))
+                    .font(typography.font(size: 13))
                     .foregroundStyle(theme.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(16)
@@ -689,50 +773,43 @@ private struct CommandPalette: View {
                     ScrollView {
                         LazyVStack(spacing: 1) {
                             ForEach(Array(filtered.enumerated()), id: \.offset) { index, command in
-                                Button { run(command) } label: {
-                                    HStack(spacing: 10) {
-                                        Image(systemName: command.icon)
-                                            .foregroundStyle(theme.subdued)
-                                            .frame(width: 17)
-                                        Text(command.title).fontWeight(index == selected ? .semibold : .regular)
-                                        Spacer()
-                                        if let key = command.key { KeyCaps(label: key) }
-                                    }
-                                    .font(.system(size: 13))
-                                    .padding(.horizontal, 9)
-                                    .frame(height: 32)
-                                    .contentShape(Rectangle())
-                                    .background(index == selected ? theme.selected : .clear,
-                                                in: RoundedRectangle(cornerRadius: 5))
+                                MailMenuOption(index: index, title: command.title, icon: command.icon,
+                                               selected: selected, hovered: $hovered, action: { run(command) }) {
+                                    if let key = command.key { KeyCaps(label: key) }
                                 }
-                                .buttonStyle(.plain)
-                                .accessibilityAddTraits(index == selected ? .isSelected : [])
                             }
                         }
                         .padding(6)
                     }
-                    .frame(height: CGFloat(min(filtered.count, 9) * 33 + 11))
+                    .frame(height: CGFloat(min(filtered.count, 9)) * (mailMenuOptionHeight + 1) + 11)
                     .onChange(of: selected) { _, index in proxy.scrollTo(index) }
                     .onChange(of: query) { _, _ in proxy.scrollTo(0, anchor: .top) }
                 }
             }
         }
         .foregroundStyle(theme.text)
-        .background(theme.elevated, in: RoundedRectangle(cornerRadius: 12))
+        .background {
+            RoundedRectangle(cornerRadius: 12)
+                .fill(theme.elevated)
+                .shadow(color: .black.opacity(0.16), radius: 22, y: 12)
+        }
         .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(theme.line) }
-        .shadow(color: .black.opacity(0.16), radius: 22, y: 12)
         .defaultFocus($focus, .palette)
         .task {
             await Task.yield()
             guard !Task.isCancelled else { return }
             focus = .palette
         }
-        .onChange(of: query) { _, _ in selected = 0 }
+        .onChange(of: query) { _, _ in
+            selected = 0
+            hovered = nil
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(kind == .destinations ? "Go to mailbox" : "Commands")
     }
 
     private func step(_ offset: Int) {
+        hovered = nil
         selected = max(0, min(filtered.count - 1, selected + offset))
     }
 
@@ -747,6 +824,7 @@ private struct SnoozeDialog: View {
     let confirm: (Date) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.mailTypography) private var typography
     @Environment(\.calendar) private var calendar
     @FocusState private var optionsFocused: Bool
     @State private var referenceDate = Date()
@@ -776,10 +854,10 @@ private struct SnoozeDialog: View {
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(pickingDate ? "Pick a date" : "Snooze conversation")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(typography.font(size: 15, weight: .semibold))
                         .accessibilityAddTraits(.isHeader)
                     Text(subject)
-                        .font(.system(size: 12))
+                        .font(typography.font(size: 12))
                         .foregroundStyle(theme.muted)
                         .lineLimit(1)
                 }
@@ -798,7 +876,7 @@ private struct SnoozeDialog: View {
                 options
                 divider
                 Text(localNotice)
-                    .font(.system(size: 11))
+                    .font(typography.font(size: 11))
                     .foregroundStyle(theme.muted)
                     .padding(.horizontal, 15)
                     .padding(.vertical, 10)
@@ -843,31 +921,10 @@ private struct SnoozeDialog: View {
     }
 
     private func option<Trailing: View>(
-        _ index: Int, title: String, icon: String, @ViewBuilder trailing: () -> Trailing
+        _ index: Int, title: String, icon: String, @ViewBuilder trailing: @escaping () -> Trailing
     ) -> some View {
-        let highlighted = index == (hovered ?? selected)
-        return Button { choose(index) } label: {
-            HStack(spacing: 10) {
-                Image(systemName: icon)
-                    .foregroundStyle(theme.subdued)
-                    .frame(width: 17)
-                    .accessibilityHidden(true)
-                Text(title).fontWeight(highlighted ? .semibold : .regular)
-                Spacer()
-                trailing().font(.system(size: 12)).foregroundStyle(theme.muted)
-            }
-            .font(.system(size: 13))
-            .padding(.horizontal, 9)
-            .frame(height: 36)
-            .contentShape(Rectangle())
-            .background(highlighted ? theme.selected : .clear, in: RoundedRectangle(cornerRadius: 5))
-        }
-        .buttonStyle(.plain)
-        .onHover { inside in
-            if inside { hovered = index }
-            else if hovered == index { hovered = nil }
-        }
-        .accessibilityAddTraits(index == selected ? .isSelected : [])
+        MailMenuOption(index: index, title: title, icon: icon, selected: selected,
+                       hovered: $hovered, action: { choose(index) }, trailing: trailing)
     }
 
     private var customDatePicker: some View {
@@ -883,12 +940,12 @@ private struct SnoozeDialog: View {
                 DatePicker("Snooze time", selection: $date, displayedComponents: .hourAndMinute)
                     .labelsHidden()
             }
-            .font(.system(size: 13))
+            .font(typography.font(size: 13))
             .padding(12)
             divider
             HStack(spacing: 12) {
                 Text(future ? localNotice : "Choose a time in the future.")
-                    .font(.system(size: 11))
+                    .font(typography.font(size: 11))
                     .foregroundStyle(future ? theme.muted : theme.accent)
                 Spacer()
                 Button("Snooze") { snooze(until: date) }
@@ -943,6 +1000,7 @@ private struct SnoozeCalendar: View {
     let theme: MailTheme
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
+    @Environment(\.mailTypography) private var typography
     @FocusState private var gridFocused: Bool
     @State private var browsedMonth: Date?
     @State private var hoveredDay: Date?
@@ -967,7 +1025,7 @@ private struct SnoozeCalendar: View {
         VStack(spacing: 8) {
             HStack(spacing: 6) {
                 Text(month.formatted(dateFormat.month(.wide).year()))
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(typography.font(size: 14, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 MailIconButton(label: "Previous month", symbol: "chevron.left") { browse(-1) }
@@ -978,7 +1036,7 @@ private struct SnoozeCalendar: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: weekdayCount), spacing: 3) {
                 ForEach(weekdays.indices, id: \.self) { index in
                     Text(weekdays[(firstWeekday + index) % weekdayCount])
-                        .font(.system(size: 11, weight: .medium))
+                        .font(typography.font(size: 11, weight: .medium))
                         .foregroundStyle(theme.muted)
                         .frame(height: 22)
                         .accessibilityHidden(true)
@@ -1018,7 +1076,7 @@ private struct SnoozeCalendar: View {
             gridFocused = true
         } label: {
             Text(calendar.component(.day, from: day), format: .number)
-                .font(.system(size: 13, weight: isToday || isSelected ? .semibold : .regular))
+                .font(typography.font(size: 13, weight: isToday || isSelected ? .semibold : .regular))
                 .monospacedDigit()
                 .foregroundStyle(isSelected || isToday ? theme.accent : theme.text)
                 .frame(maxWidth: .infinity)

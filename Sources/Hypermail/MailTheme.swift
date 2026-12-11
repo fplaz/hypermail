@@ -1,6 +1,69 @@
 #if os(macOS)
 import SwiftUI
 
+enum MailColorScheme: String, CaseIterable {
+    case system = "System"
+    case light = "Light"
+    case dark = "Dark"
+
+    var preferredScheme: ColorScheme? {
+        switch self {
+        case .light: .light
+        case .dark: .dark
+        case .system: nil
+        }
+    }
+}
+
+enum MailFontSize: String, CaseIterable {
+    case small = "Small"
+    case medium = "Medium"
+    case large = "Large"
+
+    var scale: CGFloat {
+        switch self {
+        case .small: 0.9
+        case .medium: 1
+        case .large: 1.2
+        }
+    }
+}
+
+enum MailFontFamily: String, CaseIterable {
+    case system = "System"
+    case avenir = "Avenir Next"
+    case georgia = "Georgia"
+    case menlo = "Menlo"
+}
+
+struct MailTypography {
+    var size: MailFontSize = .medium
+    var family: MailFontFamily = .system
+
+    var bodyFont: Font? {
+        size == .medium && family == .system ? nil : font(size: 13)
+    }
+
+    func font(size points: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+        let scaledSize = points * size.scale
+        if family == .system || design == .monospaced {
+            return .system(size: scaledSize, weight: weight, design: design)
+        }
+        return .custom(family.rawValue, fixedSize: scaledSize).weight(weight)
+    }
+}
+
+private struct MailTypographyKey: EnvironmentKey {
+    static let defaultValue = MailTypography()
+}
+
+extension EnvironmentValues {
+    var mailTypography: MailTypography {
+        get { self[MailTypographyKey.self] }
+        set { self[MailTypographyKey.self] = newValue }
+    }
+}
+
 struct MailTheme {
     let dark: Bool
 
@@ -22,14 +85,189 @@ struct MailTheme {
     }
 }
 
+struct AppearanceSettings: View {
+    @Binding var colorScheme: MailColorScheme
+    @Binding var fontSize: MailFontSize
+    @Binding var fontFamily: MailFontFamily
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.mailTypography) private var typography
+
+    private var theme: MailTheme { MailTheme(dark: scheme == .dark) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            section("Color Scheme") {
+                HStack(spacing: 8) {
+                    ForEach(MailColorScheme.allCases, id: \.self) { option in
+                        let selected = colorScheme == option
+                        Button { colorScheme = option } label: {
+                            VStack(spacing: 7) {
+                                MailSchemePreview(option: option)
+                                Text(option.rawValue)
+                                    .font(typography.font(size: 12, weight: selected ? .semibold : .regular))
+                            }
+                            .padding(7)
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(AppearanceCardStyle(theme: theme, selected: selected))
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+            }
+
+            section("Font Size") {
+                HStack(spacing: 8) {
+                    ForEach(MailFontSize.allCases, id: \.self) { option in
+                        let selected = fontSize == option
+                        Button { fontSize = option } label: {
+                            HStack(spacing: 8) {
+                                Text("A")
+                                    .font(MailTypography(size: option, family: fontFamily).font(size: 19, weight: .semibold))
+                                    .accessibilityHidden(true)
+                                Text(option.rawValue)
+                                    .font(typography.font(size: 12, weight: selected ? .semibold : .regular))
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 39)
+                        }
+                        .buttonStyle(AppearanceCardStyle(theme: theme, selected: selected))
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+            }
+
+            section("Typography") {
+                VStack(spacing: 2) {
+                    ForEach(MailFontFamily.allCases, id: \.self) { option in
+                        let selected = fontFamily == option
+                        Button { fontFamily = option } label: {
+                            HStack {
+                                Text(option.rawValue)
+                                    .font(MailTypography(size: fontSize, family: option).font(size: 13))
+                                Spacer()
+                                if selected {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(theme.accent)
+                                        .accessibilityHidden(true)
+                                }
+                            }
+                            .padding(.horizontal, 9)
+                            .frame(minHeight: 28)
+                            .background(selected ? theme.selected : .clear, in: RoundedRectangle(cornerRadius: 5))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+                .padding(4)
+                .background(theme.elevated, in: RoundedRectangle(cornerRadius: 8))
+                .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(theme.line).allowsHitTesting(false) }
+            }
+        }
+    }
+
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(typography.font(size: 13, weight: .semibold))
+                .accessibilityAddTraits(.isHeader)
+            content()
+        }
+    }
+}
+
+private struct AppearanceCardStyle: ButtonStyle {
+    let theme: MailTheme
+    let selected: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 9)
+        configuration.label
+            .foregroundStyle(selected ? theme.text : theme.muted)
+            .background(selected || configuration.isPressed ? theme.selected : theme.elevated, in: shape)
+            .overlay { shape.strokeBorder(selected ? theme.accent : theme.line).allowsHitTesting(false) }
+            .contentShape(shape)
+    }
+}
+
+private struct MailSchemePreview: View {
+    let option: MailColorScheme
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 5)
+        GeometryReader { geometry in
+            inbox(theme: MailTheme(dark: option != .light))
+                .overlay {
+                    if option == .system {
+                        inbox(theme: MailTheme(dark: false))
+                            .mask(alignment: .leading) { Rectangle().frame(width: geometry.size.width / 2) }
+                    }
+                }
+        }
+        .frame(height: 70)
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(.black.opacity(0.13)).allowsHitTesting(false) }
+        .accessibilityHidden(true)
+    }
+
+    private func inbox(theme: MailTheme) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 4) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(theme.accentBackground)
+                    .overlay {
+                        Image(systemName: "envelope")
+                            .font(.system(size: 5, weight: .semibold))
+                            .foregroundStyle(theme.accent)
+                    }
+                    .frame(width: 9, height: 9)
+                Capsule().fill(theme.text.opacity(0.55)).frame(width: 22, height: 3)
+                Spacer()
+                RoundedRectangle(cornerRadius: 2)
+                    .strokeBorder(theme.line)
+                    .frame(width: 16, height: 8)
+            }
+            .padding(.horizontal, 6)
+            .frame(height: 17)
+            .background(theme.elevated)
+
+            HStack(spacing: 5) {
+                Capsule().fill(theme.accent).frame(width: 18, height: 2)
+                Capsule().fill(theme.subdued.opacity(0.38)).frame(width: 12, height: 2)
+            }
+            .padding(.horizontal, 6)
+            .frame(height: 12)
+
+            ForEach(0..<3) { index in
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(index == 0 ? theme.accent : theme.line)
+                        .frame(width: 3, height: 3)
+                    Capsule().fill(theme.text.opacity(0.4)).frame(width: 19, height: 2)
+                    Capsule().fill(theme.text.opacity(0.25)).frame(height: 2)
+                    Capsule().fill(theme.subdued.opacity(0.34)).frame(width: 10, height: 2)
+                }
+                .padding(.horizontal, 4)
+                .frame(height: 10)
+                .background(index == 0 ? theme.selected : .clear, in: RoundedRectangle(cornerRadius: 2))
+                .padding(.horizontal, 3)
+            }
+            Spacer(minLength: 0)
+        }
+        .background(theme.canvas)
+    }
+}
+
 struct KeyCaps: View {
     let label: String
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.mailTypography) private var typography
 
     var body: some View {
         let theme = MailTheme(dark: scheme == .dark)
         Text(label)
-            .font(.system(size: 10, weight: .medium, design: .monospaced))
+            .font(typography.font(size: 10, weight: .medium, design: .monospaced))
             .foregroundStyle(theme.muted)
             .padding(.horizontal, 5)
             .padding(.vertical, 3)
@@ -66,6 +304,7 @@ struct MailEmptyState: View {
     let title: String
     let detail: String
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.mailTypography) private var typography
 
     var body: some View {
         let theme = MailTheme(dark: scheme == .dark)
@@ -76,8 +315,8 @@ struct MailEmptyState: View {
                 .frame(width: 42, height: 42)
                 .background(theme.accentBackground, in: RoundedRectangle(cornerRadius: 11))
                 .accessibilityHidden(true)
-            Text(title).font(.system(size: 19, weight: .semibold)).foregroundStyle(theme.text)
-            Text(detail).font(.system(size: 13)).foregroundStyle(theme.muted)
+            Text(title).font(typography.font(size: 19, weight: .semibold)).foregroundStyle(theme.text)
+            Text(detail).font(typography.font(size: 13)).foregroundStyle(theme.muted)
                 .multilineTextAlignment(.center).frame(maxWidth: 320)
         }
         .padding(24)
