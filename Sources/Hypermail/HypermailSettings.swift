@@ -9,6 +9,7 @@ struct HypermailSettings: View {
     @AppStorage("appearance.fontSize") private var fontSize: MailFontSize = .medium
     @AppStorage("appearance.fontFamily") private var fontFamily: MailFontFamily = .system
     @State private var section: Pane = .commands
+    @FocusState private var panelFocused: Bool
 
     private enum Pane: String, CaseIterable {
         case commands = "Commands"
@@ -20,6 +21,18 @@ struct HypermailSettings: View {
             case .appearance: "circle.lefthalf.filled"
             }
         }
+
+        /// The digit key that jumps to this section: 1 for the first, 2 for the second, and so on.
+        var number: Int { (Self.allCases.firstIndex(of: self) ?? 0) + 1 }
+
+        /// The section a digit key jumps to, if any.
+        init?(digit: String) {
+            guard let number = Int(digit), Self.allCases.indices.contains(number - 1) else { return nil }
+            self = Self.allCases[number - 1]
+        }
+
+        /// The key range shown in the shortcut list, like "1–2".
+        static var digitRange: String { allCases.count > 1 ? "1–\(allCases.count)" : "1" }
     }
 
     private var theme: MailTheme { MailTheme(dark: scheme == .dark) }
@@ -41,6 +54,21 @@ struct HypermailSettings: View {
         .tint(theme.accent)
         .font(typography.bodyFont)
         .environment(\.mailTypography, typography)
+        .focusable()
+        .focusEffectDisabled()
+        .focused($panelFocused)
+        .onKeyPress(phases: .down) { jumpToSection($0) }
+        .onAppear { panelFocused = true }
+    }
+
+    /// Switches section on a bare digit key. Only runs while the panel itself has focus, so a focused text
+    /// field or control inside Settings keeps its digits.
+    private func jumpToSection(_ press: KeyPress) -> KeyPress.Result {
+        guard panelFocused, press.modifiers.isDisjoint(with: [.command, .option, .control, .shift]),
+            let pane = Pane(digit: press.characters)
+        else { return .ignored }
+        section = pane
+        return .handled
     }
 
     private var sidebar: some View {
@@ -55,16 +83,21 @@ struct HypermailSettings: View {
                 Button {
                     section = option
                 } label: {
-                    Label(option.rawValue, systemImage: option.symbol)
-                        .font(typography.font(size: 13, weight: isSelected ? .semibold : .regular))
-                        .lineLimit(1)
-                        .padding(8)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(isSelected ? theme.selected : .clear, in: RoundedRectangle(cornerRadius: 6))
-                        .contentShape(Rectangle())
+                    HStack(spacing: 6) {
+                        Label(option.rawValue, systemImage: option.symbol)
+                            .font(typography.font(size: 13, weight: isSelected ? .semibold : .regular))
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        KeyCaps(label: "\(option.number)")
+                    }
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(isSelected ? theme.selected : .clear, in: RoundedRectangle(cornerRadius: 6))
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .accessibilityHint("Press \(option.number) to show")
             }
             Spacer(minLength: 0)
         }
@@ -123,7 +156,7 @@ struct HypermailSettings: View {
                 shortcut("Expand or collapse reply", "Space")
                 shortcut("Expand all replies", "X")
                 shortcut("Collapse all replies", "C")
-                shortcut("Next conversation", "O", "⌥⌘↓")
+                shortcut("Next conversation", "L", "⌥⌘↓")
                 shortcut("Previous conversation", "P", "⌥⌘↑")
                 shortcut("Mark unread and return to inbox", "U")
                 shortcut(CommandTitle.reply, "R", "⌘R")
@@ -135,6 +168,10 @@ struct HypermailSettings: View {
                 shortcut(CommandTitle.send, "⌘↩")
                 shortcut(CommandTitle.closeMessage, "Esc")
                 shortcut(CommandTitle.closeReply, "Esc")
+            }
+            shortcutSection(CommandTitle.settings) {
+                shortcut("Jump to section", Pane.digitRange)
+                shortcut("Close settings", "Esc")
             }
             shortcutSection("From a list view") {
                 shortcut("Navigate conversations", "↑  /  ↓")

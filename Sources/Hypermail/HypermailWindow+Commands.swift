@@ -276,7 +276,7 @@ extension HypermailWindow {
         }
         let key = press.characters.lowercased()
         let shift = press.modifiers.contains(.shift)
-        if press.phase == .repeat, !["o", "p"].contains(key) { return .ignored }
+        if press.phase == .repeat, !["l", "p"].contains(key) { return .ignored }
         if press.key == .space, !shift {
             if let thread = store.currentThread {
                 let id = thread.conversation.first { $0.id == activeMessage }?.id ?? thread.initialMessageID
@@ -292,7 +292,7 @@ extension HypermailWindow {
         case "/": perform(.search)
         case "g": perform(.goTo)
         case "t": perform(.settings)
-        case "o" where reading: perform(.next)
+        case "l" where reading: perform(.next)
         case "p" where reading: perform(.previous)
         case "n" where !shift: perform(.newMessage)
         case "e": perform(shift ? .notDone : .done)
