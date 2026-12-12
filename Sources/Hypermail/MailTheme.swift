@@ -1,4 +1,3 @@
-#if os(macOS)
 import SwiftUI
 
 enum MailColorScheme: String, CaseIterable {
@@ -79,9 +78,10 @@ struct MailTheme {
 
     private func color(_ light: UInt32, _ darkValue: UInt32) -> Color {
         let value = dark ? darkValue : light
-        return Color(red: Double((value >> 16) & 255) / 255,
-                     green: Double((value >> 8) & 255) / 255,
-                     blue: Double(value & 255) / 255)
+        return Color(
+            red: Double((value >> 16) & 255) / 255,
+            green: Double((value >> 8) & 255) / 255,
+            blue: Double(value & 255) / 255)
     }
 }
 
@@ -100,7 +100,9 @@ struct AppearanceSettings: View {
                 HStack(spacing: 8) {
                     ForEach(MailColorScheme.allCases, id: \.self) { option in
                         let selected = colorScheme == option
-                        Button { colorScheme = option } label: {
+                        Button {
+                            colorScheme = option
+                        } label: {
                             VStack(spacing: 7) {
                                 MailSchemePreview(option: option)
                                 Text(option.rawValue)
@@ -119,10 +121,15 @@ struct AppearanceSettings: View {
                 HStack(spacing: 8) {
                     ForEach(MailFontSize.allCases, id: \.self) { option in
                         let selected = fontSize == option
-                        Button { fontSize = option } label: {
+                        Button {
+                            fontSize = option
+                        } label: {
                             HStack(spacing: 8) {
                                 Text("A")
-                                    .font(MailTypography(size: option, family: fontFamily).font(size: 19, weight: .semibold))
+                                    .font(
+                                        MailTypography(size: option, family: fontFamily).font(
+                                            size: 19, weight: .semibold)
+                                    )
                                     .accessibilityHidden(true)
                                 Text(option.rawValue)
                                     .font(typography.font(size: 12, weight: selected ? .semibold : .regular))
@@ -139,14 +146,16 @@ struct AppearanceSettings: View {
                 VStack(spacing: 2) {
                     ForEach(MailFontFamily.allCases, id: \.self) { option in
                         let selected = fontFamily == option
-                        Button { fontFamily = option } label: {
+                        Button {
+                            fontFamily = option
+                        } label: {
                             HStack {
                                 Text(option.rawValue)
                                     .font(MailTypography(size: fontSize, family: option).font(size: 13))
                                 Spacer()
                                 if selected {
                                     Image(systemName: "checkmark")
-                                        .font(.system(size: 11, weight: .semibold))
+                                        .font(typography.font(size: 11, weight: .semibold))
                                         .foregroundStyle(theme.accent)
                                         .accessibilityHidden(true)
                                 }
@@ -282,12 +291,13 @@ struct MailIconButton: View {
     let symbol: String
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.mailTypography) private var typography
 
     var body: some View {
         let theme = MailTheme(dark: scheme == .dark)
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 13, weight: .medium))
+                .font(typography.font(size: 13, weight: .medium))
                 .frame(width: 32, height: 30)
                 .background(theme.elevated, in: RoundedRectangle(cornerRadius: 6))
                 .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(theme.line) }
@@ -310,7 +320,7 @@ struct MailEmptyState: View {
         let theme = MailTheme(dark: scheme == .dark)
         VStack(spacing: 10) {
             Image(systemName: symbol)
-                .font(.system(size: 18, weight: .medium))
+                .font(typography.font(size: 18, weight: .medium))
                 .foregroundStyle(theme.accent)
                 .frame(width: 42, height: 42)
                 .background(theme.accentBackground, in: RoundedRectangle(cornerRadius: 11))
@@ -323,4 +333,3 @@ struct MailEmptyState: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
-#endif

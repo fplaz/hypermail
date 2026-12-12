@@ -1,5 +1,5 @@
-#if os(macOS)
 import SwiftUI
+
 #if SWIFT_PACKAGE
 import HypermailCore
 #endif
@@ -17,30 +17,73 @@ struct HypermailApp: App {
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)
         .defaultSize(width: 1000, height: 700)
-        .commands {
-            CommandMenu("Mailbox") {
-                Button("Refresh Gmail") { Task { await mailbox.refresh() } }
-                    .keyboardShortcut("r", modifiers: .command)
-                    .disabled(mailbox.credentials == nil || mailbox.isSyncing)
-                Button("Mark Done") { mailbox.triage(.done) }
-                    .disabled(!mailbox.canPerform(.done))
-                Button("Mark Not Done") { mailbox.triage(.notDone) }
-                    .disabled(!mailbox.canPerform(.notDone))
-                Button("Toggle Read Status") { mailbox.triage(.toggleUnread) }
-                    .disabled(!mailbox.canPerform(.toggleUnread))
-                Button("Undo Triage") { mailbox.undo() }
-                    .disabled(!mailbox.canUndo)
-            }
+        .commands { HypermailCommands() }
+
+        Settings {
+            HypermailSettings()
         }
     }
 }
-#else
-import Foundation
 
-@main
-struct HypermailApp {
-    static func main() {
-        print("Hypermail’s desktop window runs on macOS 15 or later.")
+/// Menu bar commands. Bare-letter shortcuts stay in the window's key handler so they never fire while typing.
+@MainActor
+private struct HypermailCommands: Commands {
+    @FocusedValue(\.mailCommands) private var mail
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            item("New Message", .newMessage, key: "n")
+        }
+        CommandGroup(after: .undoRedo) {
+            item("Undo Triage", .undo, key: "z", modifiers: [.command, .option])
+        }
+        CommandGroup(before: .toolbar) {
+            item("Command Palette", .palette, key: "k")
+            Divider()
+            item("Expand All Replies", .expandAll)
+            item("Collapse All Replies", .collapseAll)
+            Divider()
+        }
+        CommandMenu("Go") {
+            item("Back to List", .back, key: "[")
+            item("Next Conversation", .next, key: .downArrow, modifiers: [.command, .option])
+            item("Previous Conversation", .previous, key: .upArrow, modifiers: [.command, .option])
+            Divider()
+            item("Important Inbox", .inbox(.important), key: .leftArrow, modifiers: [.command, .option])
+            item("Other Inbox", .inbox(.other), key: .rightArrow, modifiers: [.command, .option])
+            Divider()
+            item("Search Mail", .search, key: "f")
+            item("Go to Mailbox…", .goTo, key: "g", modifiers: [.command, .shift])
+        }
+        CommandMenu("Mailbox") {
+            item("Refresh Gmail", .refresh, key: "n", modifiers: [.command, .shift])
+            Divider()
+            if mail?.canPerform(.exitSample) == true {
+                item("Exit Sample Inbox", .exitSample)
+            } else {
+                item("Disconnect Gmail…", .disconnect)
+            }
+        }
+        CommandMenu("Message") {
+            item("Reply", .reply, key: "r")
+            item("Reply All", .replyAll, key: "r", modifiers: [.command, .shift])
+            Divider()
+            item("Mark Done", .done, key: "e")
+            item("Mark Not Done", .notDone, key: "e", modifiers: [.command, .shift])
+            item("Snooze…", .snooze, key: "h", modifiers: [.command, .shift])
+            Divider()
+            item("Toggle Read Status", .toggleRead, key: "u", modifiers: [.command, .shift])
+            item("Mark Unread and Return to Inbox", .markUnreadAndReturn)
+            item("Star / Remove Star", .star, key: "l", modifiers: [.command, .shift])
+        }
+    }
+
+    private func item(
+        _ title: String, _ command: MailCommand, key: KeyEquivalent? = nil,
+        modifiers: EventModifiers = .command
+    ) -> some View {
+        Button(title) { mail?.perform(command) }
+            .keyboardShortcut(key.map { KeyboardShortcut($0, modifiers: modifiers) })
+            .disabled(mail?.canPerform(command) != true)
     }
 }
-#endif

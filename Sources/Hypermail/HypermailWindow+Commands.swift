@@ -1,0 +1,268 @@
+import SwiftUI
+
+#if SWIFT_PACKAGE
+import HypermailCore
+#endif
+
+/// Command lists, command dispatch, navigation, and keyboard handling for the mailbox window.
+extension HypermailWindow {
+    private var mailboxes: [MailboxView] {
+        [.inbox(.important), .inbox(.other), .done, .allMail, .sent, .drafts, .starred, .spam, .trash]
+            + store.labels.map { .label(id: $0.id, name: $0.name) }
+    }
+
+    var destinations: [PaletteCommand] {
+        let inbox = PaletteCommand("Inbox", icon: "tray") { go(to: .inbox(store.navigation.lastInboxSplit)) }
+        let first: [MailboxView] = [.allMail, .done, .sent, .drafts]
+        let remaining = mailboxes.filter { mailbox in
+            if case .inbox = mailbox { return false }
+            return !first.contains(mailbox)
+        }
+        return [inbox]
+            + (first + remaining).map { mailbox in
+                PaletteCommand(mailbox == .done ? "Marked as done" : mailbox.title, icon: "tray") { go(to: mailbox) }
+            }
+    }
+
+    var commands: [PaletteCommand] {
+        let reading = store.currentThread != nil
+        var items = [
+            PaletteCommand(CommandTitle.search, icon: "magnifyingglass", key: "/") { perform(.search) },
+            PaletteCommand(CommandTitle.goTo, icon: "arrow.turn.down.right", key: "G") { perform(.goTo) },
+            PaletteCommand(CommandTitle.settings, icon: "gearshape", key: "T") { openSettings() },
+            PaletteCommand(CommandTitle.newMessage, icon: "square.and.pencil", key: "N") { perform(.newMessage) }
+        ]
+        if store.canPerform(.done) {
+            items.insert(
+                PaletteCommand(CommandTitle.done, icon: "tray", key: reading ? "⌘E" : "E") { perform(.done) }, at: 0)
+        }
+        if store.canPerform(.notDone) {
+            items.append(
+                PaletteCommand(CommandTitle.undone, icon: "arrow.uturn.backward", key: "⇧E") { perform(.notDone) })
+        }
+        if store.snoozableThread != nil {
+            items.append(PaletteCommand(CommandTitle.snooze, icon: "clock", key: "H") { perform(.snooze) })
+        }
+        if reading, store.canMarkUnreadAndReturn {
+            items.append(
+                PaletteCommand(CommandTitle.unreadAndReturn, icon: "envelope.badge", key: "U") {
+                    perform(.markUnreadAndReturn)
+                })
+        } else if !reading, store.canPerform(.toggleUnread) {
+            items.append(
+                PaletteCommand(CommandTitle.readStatus, icon: "envelope.badge", key: "U") { perform(.toggleRead) })
+        }
+        if store.canPerform(.toggleStar) {
+            items.append(PaletteCommand(CommandTitle.star, icon: "star", key: "S") { perform(.star) })
+        }
+        if store.canUndo {
+            items.append(PaletteCommand(CommandTitle.undo, icon: "arrow.uturn.backward", key: "Z") { perform(.undo) })
+        }
+        if reading {
+            items.append(
+                PaletteCommand(CommandTitle.reply, icon: "arrowshape.turn.up.left", key: "R") { perform(.reply) })
+            items.append(
+                PaletteCommand(CommandTitle.replyAll, icon: "arrowshape.turn.up.left.2", key: "A") {
+                    perform(.replyAll)
+                })
+            items.append(PaletteCommand(CommandTitle.back, icon: "arrow.left", key: "Esc") { perform(.back) })
+            items.append(PaletteCommand(CommandTitle.next, icon: "arrow.down", key: "O") { perform(.next) })
+            items.append(PaletteCommand(CommandTitle.previous, icon: "arrow.up", key: "P") { perform(.previous) })
+        }
+        if store.credentials != nil {
+            items.append(PaletteCommand("Refresh Gmail", icon: "arrow.clockwise", key: "⇧⌘N") { perform(.refresh) })
+            if canPerform(.disconnect) {
+                items.append(
+                    PaletteCommand("Disconnect Gmail…", icon: "person.crop.circle.badge.minus") {
+                        perform(.disconnect)
+                    })
+            }
+        } else if canPerform(.exitSample) {
+            items.append(PaletteCommand("Exit Sample Inbox", icon: "door.left.hand.open") { perform(.exitSample) })
+        }
+        return items
+    }
+
+    var commandHandler: MailCommandHandler {
+        MailCommandHandler(enabled: Set(MailCommand.allCases.filter(canPerform))) { perform($0) }
+    }
+
+    /// The message a reply answers: the active message in the open conversation, or its latest one.
+    private var replyMessage: MailMessage? {
+        guard let thread = store.currentThread else { return nil }
+        return thread.messages.first { $0.id == activeMessage } ?? thread.latest
+    }
+
+    private func canPerform(_ command: MailCommand) -> Bool {
+        guard store.isMailboxOpen else { return false }
+        if command == .palette { return snoozingThread == nil && !confirmDisconnect }
+        guard palette == nil, snoozingThread == nil, !confirmDisconnect, !showComposeError else { return false }
+        switch command {
+        case .search, .goTo, .palette, .newMessage, .next, .previous, .inbox: return true
+        case .done: return store.canPerform(.done)
+        case .notDone: return store.canPerform(.notDone)
+        case .toggleRead: return store.canPerform(.toggleUnread)
+        case .star: return store.canPerform(.toggleStar)
+        case .markUnreadAndReturn: return store.canMarkUnreadAndReturn
+        case .snooze: return store.snoozableThread != nil
+        case .undo: return store.canUndo
+        case .back: return store.navigation.threadID != nil || store.navigation.view == .search
+        case .expandAll, .collapseAll: return store.currentThread != nil
+        case .reply, .replyAll: return replyMessage != nil
+        case .refresh: return store.credentials != nil && !store.isSyncing
+        case .disconnect: return store.credentials != nil && !store.isConnecting && !store.isApplying
+        case .exitSample: return store.credentials == nil && store.isDemo && !store.isSamplePreview
+        }
+    }
+
+    private func perform(_ command: MailCommand) {
+        switch command {
+        case .search: go(to: .search)
+        case .goTo: openPalette(.destinations)
+        case .palette: togglePalette()
+        case .newMessage: compose(URL(string: "mailto:"))
+        case .done: store.triage(.done)
+        case .notDone: store.triage(.notDone)
+        case .toggleRead: store.triage(.toggleUnread)
+        case .markUnreadAndReturn: store.markUnreadAndReturn()
+        case .star: store.triage(.toggleStar)
+        case .snooze: snoozingThread = store.snoozableThread
+        case .undo: store.undo()
+        case .back: back()
+        case .next: store.advance(1)
+        case .previous: store.advance(-1)
+        case .expandAll: expandedMessages = Set(store.currentThread?.messages.map(\.id) ?? [])
+        case .collapseAll: expandedMessages.removeAll()
+        case .reply, .replyAll: reply(all: command == .replyAll)
+        case .refresh: Task { await store.refresh() }
+        case .disconnect: confirmDisconnect = true
+        case .exitSample: store.closeDemo()
+        case .inbox(let split): go(to: .inbox(split))
+        }
+    }
+
+    func go(to view: MailboxView) {
+        if view == .search, store.navigation.view != .search {
+            searchOrigin = (store.navigation.view, store.navigation.threadID)
+        }
+        store.show(view)
+        focus = view == .search ? .search : .content
+    }
+
+    func back() {
+        if store.navigation.threadID != nil {
+            store.back()
+            focus = .content
+        } else if store.navigation.view == .search {
+            go(to: searchOrigin.view)
+            if let threadID = searchOrigin.threadID { store.open(threadID) }
+        }
+    }
+
+    func togglePalette() {
+        if palette == .commands { closePalette() } else { openPalette(.commands) }
+    }
+
+    private func openPalette(_ kind: Palette) {
+        if palette == nil { focusBeforePalette = focus }
+        palette = kind
+        focus = .palette
+    }
+
+    func closePalette() {
+        palette = nil
+        focus = focusBeforePalette ?? .content
+    }
+
+    private func reply(all: Bool) {
+        guard let thread = store.currentThread, let message = replyMessage else { return }
+        let draft = ReplyDraft(replyingTo: message, in: thread, all: all, ownAddress: store.credentials?.email)
+        compose(draft.url)
+    }
+
+    private func compose(_ url: URL?) {
+        guard let url else {
+            showComposeError = true
+            return
+        }
+        openURL(url) { accepted in
+            if !accepted { showComposeError = true }
+        }
+    }
+
+    func handle(_ press: KeyPress) -> KeyPress.Result {
+        guard palette == nil, snoozingThread == nil else { return .ignored }
+        let typingModifier: EventModifiers = [.command, .option, .control]
+        guard focus == .content, press.modifiers.isDisjoint(with: typingModifier) else { return .ignored }
+        if press.key == .escape {
+            if store.navigation.threadID != nil || store.navigation.view == .search {
+                back()
+                return .handled
+            }
+            if !store.selectedIDs.isEmpty {
+                store.clearSelection()
+                return .handled
+            }
+        }
+        if press.key == .return, store.navigation.threadID == nil, let id = store.navigation.selection {
+            store.open(id)
+            return .handled
+        }
+        if press.key == .downArrow || press.key == .upArrow {
+            let direction = press.key == .downArrow ? 1 : -1
+            if store.navigation.threadID != nil {
+                moveReply(direction)
+            } else if press.modifiers.contains(.shift) {
+                store.extendSelection(direction)
+            } else {
+                store.advance(direction)
+            }
+            return .handled
+        }
+        let key = press.characters.lowercased()
+        let shift = press.modifiers.contains(.shift)
+        if press.phase == .repeat, !["o", "p"].contains(key) { return .ignored }
+        if press.key == .space, !shift {
+            if let thread = store.currentThread {
+                let id = thread.messages.first { $0.id == activeMessage }?.id ?? thread.initialMessageID
+                guard let id else { return .ignored }
+                toggleMessage(id)
+            } else {
+                store.toggleSelection()
+            }
+            return .handled
+        }
+        let reading = store.currentThread != nil
+        switch key {
+        case "/": perform(.search)
+        case "g": perform(.goTo)
+        case "t": openSettings()
+        case "o" where reading: perform(.next)
+        case "p" where reading: perform(.previous)
+        case "n" where !shift: perform(.newMessage)
+        case "e": perform(shift ? .notDone : .done)
+        case "u": perform(reading ? .markUnreadAndReturn : .toggleRead)
+        case "h": perform(.snooze)
+        case "s": perform(.star)
+        case "z": perform(.undo)
+        case "r" where reading: perform(.reply)
+        case "a" where reading: perform(.replyAll)
+        case "x" where reading: perform(.expandAll)
+        case "c" where reading: perform(.collapseAll)
+        default: return .ignored
+        }
+        return .handled
+    }
+
+    private func moveReply(_ direction: Int) {
+        guard let id = store.moveMessage(direction, from: activeMessage) else { return }
+        expandedMessages.insert(id)
+        if activeMessage != id { replyScrollRequest += 1 }
+        activeMessage = id
+    }
+
+    func toggleMessage(_ id: String) {
+        activeMessage = id
+        if !expandedMessages.insert(id).inserted { expandedMessages.remove(id) }
+    }
+}

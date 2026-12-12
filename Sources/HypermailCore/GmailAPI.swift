@@ -1,7 +1,29 @@
 import Foundation
-#if canImport(FoundationNetworking)
-import FoundationNetworking
-#endif
+import os
+
+private let coreLogSubsystem = Bundle.main.bundleIdentifier ?? "com.hypermail.personal"
+
+// The app target declares its own loggers. Keep these names distinct from those,
+// because Xcode compiles Core and the app into one module.
+extension Logger {
+    static let gmail = Logger(subsystem: coreLogSubsystem, category: "gmail")
+    static let oauth = Logger(subsystem: coreLogSubsystem, category: "oauth")
+}
+
+extension Error {
+    /// A short description that's safe to log publicly. It never includes URLs, IDs, or message content,
+    /// which `localizedDescription` and `NSError` user info can carry.
+    public var logSummary: String {
+        switch self {
+        case let error as GmailError: return "GmailError.\(error)"
+        case let error as OAuthError: return "OAuthError.\(error)"
+        case is CancellationError: return "CancellationError"
+        default:
+            let error = self as NSError
+            return "\(error.domain) \(error.code)"
+        }
+    }
+}
 
 public struct HTTPTransport: Sendable {
     public let send: @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)
@@ -25,15 +47,18 @@ public struct HTTPTransport: Sendable {
     }()
 }
 
-private final class RejectHTTPRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+private final class RejectHTTPRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
         completionHandler(nil)
     }
 }
 
 public enum GmailError: LocalizedError {
-    case invalidResponse, needsSignIn, unavailableMailbox, http(Int)
+    case invalidResponse, needsSignIn, unavailableMailbox
+    case http(Int)
 
     public var errorDescription: String? {
         switch self {
@@ -99,7 +124,10 @@ public struct GmailAPI: Sendable {
 
     public func page(label: String? = nil, query: String? = nil, after: String? = nil) async throws -> GmailPage {
         struct Entry: Decodable { let id: String }
-        struct Response: Decodable { let threads: [Entry]?; let nextPageToken: String? }
+        struct Response: Decodable {
+            let threads: [Entry]?
+            let nextPageToken: String?
+        }
 
         var parameters = [URLQueryItem(name: "maxResults", value: "30")]
         if let after { parameters.append(URLQueryItem(name: "pageToken", value: after)) }
@@ -136,7 +164,8 @@ public struct GmailAPI: Sendable {
             }
             var data = body.body?.data
             if data == nil, let attachment = body.body?.attachmentId {
-                let response = try await decode(GmailPartBody.self, path: ["messages", message.id, "attachments", attachment])
+                let response = try await decode(
+                    GmailPartBody.self, path: ["messages", message.id, "attachments", attachment])
                 data = response.data
             }
             let raw = data.flatMap { MailText.decodeBody($0, contentType: body.header("Content-Type")) } ?? ""
@@ -153,7 +182,8 @@ public struct GmailAPI: Sendable {
         }
         for start in stride(from: 0, to: batch.messageIDs.count, by: 1000) {
             let ids = Array(batch.messageIDs[start..<min(start + 1000, batch.messageIDs.count)])
-            let body = Body(ids: ids, addLabelIds: batch.add ? [batch.label] : [], removeLabelIds: batch.add ? [] : [batch.label])
+            let body = Body(
+                ids: ids, addLabelIds: batch.add ? [batch.label] : [], removeLabelIds: batch.add ? [] : [batch.label])
             _ = try await request(path: ["messages", "batchModify"], body: JSONEncoder().encode(body))
         }
     }
@@ -207,7 +237,8 @@ public struct GmailAPI: Sendable {
                         let headers = ["From", "To", "Subject"].map { URLQueryItem(name: "metadataHeaders", value: $0) }
                         let query = [URLQueryItem(name: "format", value: "metadata")] + headers
                         do {
-                            let response = try await decode(GmailThreadResponse.self, path: ["threads", id], query: query)
+                            let response = try await decode(
+                                GmailThreadResponse.self, path: ["threads", id], query: query)
                             return (id, response.thread)
                         } catch GmailError.http(404) {
                             return (id, nil)
@@ -228,6 +259,7 @@ public struct GmailAPI: Sendable {
         do {
             return try JSONDecoder().decode(type, from: bytes)
         } catch {
+            Logger.gmail.error("Couldn’t decode the Gmail \(path.first ?? "", privacy: .public) response")
             throw GmailError.invalidResponse
         }
     }
@@ -248,7 +280,18 @@ public struct GmailAPI: Sendable {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         let (data, response) = try await transport.send(request)
-        guard (200..<300).contains(response.statusCode) else { throw GmailError.http(response.statusCode) }
+        let status = response.statusCode
+        guard (200..<300).contains(status) else {
+            // Only the endpoint kind is public. Later path segments are thread and message IDs.
+            let endpoint = path.first ?? ""
+            if status == 404 {
+                // Expected for deleted threads and expired history, so keep it out of persisted logs.
+                Logger.gmail.debug("Gmail \(endpoint, privacy: .public) returned HTTP 404")
+            } else {
+                Logger.gmail.error("Gmail \(endpoint, privacy: .public) returned HTTP \(status, privacy: .public)")
+            }
+            throw GmailError.http(status)
+        }
         return data
     }
 }
@@ -268,16 +311,18 @@ private struct GmailThreadResponse: Decodable {
 
     var thread: MailThread? {
         guard let messages, !messages.isEmpty else { return nil }
-        return MailThread(id: id, messages: messages.map {
-            MailMessage(
-                id: $0.id, labels: Set($0.labelIds ?? []),
-                sender: $0.payload?.header("From") ?? "Unknown sender",
-                recipient: $0.payload?.header("To") ?? "",
-                subject: $0.payload?.header("Subject") ?? "",
-                date: Date(timeIntervalSince1970: (Double($0.internalDate ?? "") ?? 0) / 1000),
-                snippet: MailText.decodeEntities($0.snippet ?? "")
-            )
-        }, gmailHistoryID: historyId)
+        return MailThread(
+            id: id,
+            messages: messages.map {
+                MailMessage(
+                    id: $0.id, labels: Set($0.labelIds ?? []),
+                    sender: $0.payload?.header("From") ?? "Unknown sender",
+                    recipient: $0.payload?.header("To") ?? "",
+                    subject: $0.payload?.header("Subject") ?? "",
+                    date: Date(timeIntervalSince1970: (Double($0.internalDate ?? "") ?? 0) / 1000),
+                    snippet: MailText.decodeEntities($0.snippet ?? "")
+                )
+            }, gmailHistoryID: historyId)
     }
 }
 
@@ -287,7 +332,10 @@ private struct GmailPartBody: Decodable {
 }
 
 private struct GmailPart: Decodable {
-    struct Header: Decodable { let name: String; let value: String }
+    struct Header: Decodable {
+        let name: String
+        let value: String
+    }
     let mimeType: String?
     let filename: String?
     let headers: [Header]?
@@ -305,11 +353,14 @@ private struct GmailPart: Decodable {
 
     private var readableParts: [GmailPart] {
         guard filename?.isEmpty != false,
-              header("Content-Disposition")?.lowercased().hasPrefix("attachment") != true
+            header("Content-Disposition")?.lowercased().hasPrefix("attachment") != true
         else { return [] }
         if mimeType?.lowercased() == "message/rfc822" { return [] }
         if ["text/plain", "text/html"].contains(mimeType?.lowercased() ?? ""),
-           body?.data != nil || body?.attachmentId != nil { return [self] }
+            body?.data != nil || body?.attachmentId != nil
+        {
+            return [self]
+        }
         return (parts ?? []).flatMap(\.readableParts)
     }
 }
@@ -321,8 +372,8 @@ public enum MailText {
         let charset = contentType?.split(separator: ";").dropFirst().first { parameter in
             parameter.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("charset=")
         }?.split(separator: "=", maxSplits: 1).last?
-            .trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\"'")))
-            .lowercased()
+        .trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\"'")))
+        .lowercased()
         switch charset {
         case "iso-8859-1", "latin1": return String(data: data, encoding: .isoLatin1)
         case "windows-1252": return String(data: data, encoding: .windowsCP1252)
@@ -348,15 +399,15 @@ public enum MailText {
     }
 
     public static func decodeEntities(_ value: String) -> String {
-        let named = ["amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": " ",
-                     "ndash": "–", "mdash": "—", "hellip": "…", "lsquo": "‘", "rsquo": "’",
-                     "ldquo": "“", "rdquo": "”"]
-        let pattern = try! NSRegularExpression(pattern: "&(#(?:[xX][0-9a-fA-F]+|[0-9]+)|[A-Za-z]+);")
-        let source = value as NSString
-        let output = NSMutableString(string: value)
-        let range = NSRange(location: 0, length: source.length)
-        for match in pattern.matches(in: value, range: range).reversed() {
-            let name = source.substring(with: match.range(at: 1))
+        let named = [
+            "amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": " ",
+            "ndash": "–", "mdash": "—", "hellip": "…", "lsquo": "‘", "rsquo": "’",
+            "ldquo": "“", "rdquo": "”"
+        ]
+        // Unicode-scalar semantics match NSRegularExpression, so a combining mark after `;` can't hide an entity.
+        let pattern = #/&(#(?:[xX][0-9a-fA-F]+|[0-9]+)|[A-Za-z]+);/#.matchingSemantics(.unicodeScalar)
+        return value.replacing(pattern) { match in
+            let name = String(match.output.1)
             var replacement = named[name]
             if name.hasPrefix("#") {
                 let hexadecimal = name.dropFirst().first?.lowercased() == "x"
@@ -365,8 +416,7 @@ public enum MailText {
                     replacement = String(scalar)
                 }
             }
-            if let replacement { output.replaceCharacters(in: match.range, with: replacement) }
+            return replacement ?? String(match.output.0)
         }
-        return output as String
     }
 }

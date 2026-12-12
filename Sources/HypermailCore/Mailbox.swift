@@ -14,8 +14,10 @@ public struct MailMessage: Identifiable, Codable, Equatable, Sendable {
     public let date: Date
     public let snippet: String
 
-    public init(id: String, labels: Set<String>, sender: String, recipient: String = "",
-                subject: String, date: Date, snippet: String = "") {
+    public init(
+        id: String, labels: Set<String>, sender: String, recipient: String = "",
+        subject: String, date: Date, snippet: String = ""
+    ) {
         self.id = id
         self.labels = labels
         self.sender = sender
@@ -26,11 +28,13 @@ public struct MailMessage: Identifiable, Codable, Equatable, Sendable {
     }
 
     public var displaySender: String {
-        let name = sender.split(separator: "<", maxSplits: 1, omittingEmptySubsequences: false)
+        let name =
+            sender.split(separator: "<", maxSplits: 1, omittingEmptySubsequences: false)
             .first.map(String.init) ?? sender
-        let trimmed = name.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(
-            CharacterSet(charactersIn: "\"")
-        ))
+        let trimmed = name.trimmingCharacters(
+            in: CharacterSet.whitespacesAndNewlines.union(
+                CharacterSet(charactersIn: "\"")
+            ))
         return trimmed.isEmpty ? sender.trimmingCharacters(in: CharacterSet(charactersIn: "<>")) : trimmed
     }
 
@@ -65,7 +69,8 @@ public struct MailThread: Identifiable, Codable, Equatable, Sendable {
 
     public func preservingManualUnread(from previous: Self?) -> Self {
         guard let id = previous?.manuallyUnreadMessageID,
-              messages.contains(where: { $0.id == id && $0.isUnread }) else { return self }
+            messages.contains(where: { $0.id == id && $0.isUnread })
+        else { return self }
         var thread = self
         thread.manuallyUnreadMessageID = id
         return thread
@@ -98,14 +103,15 @@ public struct MailThread: Identifiable, Codable, Equatable, Sendable {
             }
         case .notDone:
             guard split == nil,
-                  let message = eligible.last(where: { !$0.labels.contains("SENT") }) ?? eligible.last
+                let message = eligible.last(where: { !$0.labels.contains("SENT") }) ?? eligible.last
             else { return [] }
             return [LabelChange(messageID: message.id, label: "INBOX", add: true)]
         case .toggleUnread:
             if isUnread {
                 return eligible.filter(\.isUnread).map {
-                    LabelChange(messageID: $0.id, label: "UNREAD", add: false,
-                                isManualUnread: $0.id == manuallyUnreadMessageID)
+                    LabelChange(
+                        messageID: $0.id, label: "UNREAD", add: false,
+                        isManualUnread: $0.id == manuallyUnreadMessageID)
                 }
             }
             return changes(for: .markUnread)
@@ -239,9 +245,10 @@ public enum MailboxView: Hashable, Sendable {
         switch self {
         case .inbox(let split): return thread.split == split
         case .done:
-            return thread.split == nil && thread.messages.contains {
-                $0.labels.isDisjoint(with: ["DRAFT", "TRASH", "SPAM", "SENT"])
-            }
+            return thread.split == nil
+                && thread.messages.contains {
+                    $0.labels.isDisjoint(with: ["DRAFT", "TRASH", "SPAM", "SENT"])
+                }
         case .search, .allMail:
             return thread.messages.contains { $0.labels.isDisjoint(with: ["SPAM", "TRASH"]) }
         default:
@@ -281,7 +288,8 @@ public struct MailboxNavigation: Sendable {
     public mutating func advance(_ offset: Int, within ids: [String]) {
         guard !ids.isEmpty else { return }
         let index = selection.flatMap { ids.firstIndex(of: $0) }
-        let next = index.map { max(0, min(ids.count - 1, $0 + offset)) }
+        let next =
+            index.map { max(0, min(ids.count - 1, $0 + offset)) }
             ?? (offset >= 0 ? 0 : ids.count - 1)
         if threadID == nil {
             select(ids[next])

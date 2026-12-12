@@ -1,80 +1,90 @@
 import Foundation
-import XCTest
+import Testing
+
 @testable import HypermailCore
 
-final class MailboxTests: XCTestCase {
-    func testSplitRequiresInboxAndImportanceOnSameMessage() {
-        let thread = MailThread(id: "x", messages: [
-            message("archived-important", labels: ["IMPORTANT"]),
-            message("current", labels: ["INBOX", "UNREAD"])
-        ])
-        XCTAssertEqual(thread.split, .other)
-        XCTAssertEqual(
-            MailThread(id: "y", messages: [message("both", labels: ["INBOX", "IMPORTANT"])]).split,
-            .important
-        )
-        XCTAssertNil(MailThread(id: "z", messages: [message("archived", labels: ["IMPORTANT"])]).split)
+@Suite("Mailbox rules and navigation")
+struct MailboxTests {
+    @Test("Split requires INBOX and IMPORTANT on the same message")
+    func splitRequiresInboxAndImportanceOnSameMessage() {
+        let thread = MailThread(
+            id: "x",
+            messages: [
+                message("archived-important", labels: ["IMPORTANT"]),
+                message("current", labels: ["INBOX", "UNREAD"])
+            ])
+        #expect(thread.split == .other)
+        #expect(MailThread(id: "y", messages: [message("both", labels: ["INBOX", "IMPORTANT"])]).split == .important)
+        #expect(MailThread(id: "z", messages: [message("archived", labels: ["IMPORTANT"])]).split == nil)
     }
 
-    func testMarkDoneAndUndoPreserveUnrelatedLabelsAndNewMessages() {
-        var thread = MailThread(id: "x", messages: [
-            message("first", labels: ["IMPORTANT", "INBOX", "STARRED"]),
-            message("older", labels: ["IMPORTANT"]),
-            message("second", labels: ["INBOX", "Label_3"])
-        ])
+    @Test("Mark done and undo preserve unrelated labels and new messages")
+    func markDoneAndUndoPreserveUnrelatedLabelsAndNewMessages() {
+        var thread = MailThread(
+            id: "x",
+            messages: [
+                message("first", labels: ["IMPORTANT", "INBOX", "STARRED"]),
+                message("older", labels: ["IMPORTANT"]),
+                message("second", labels: ["INBOX", "Label_3"])
+            ])
         let edits = thread.changes(for: .done)
-        XCTAssertEqual(Set(edits.map(\.messageID)), ["first", "second"])
+        #expect(Set(edits.map(\.messageID)) == ["first", "second"])
 
         thread.apply(edits)
-        XCTAssertNil(thread.split)
-        XCTAssertTrue(MailboxView.done.includes(thread))
+        #expect(thread.split == nil)
+        #expect(MailboxView.done.includes(thread))
         thread.messages.append(message("arrived", labels: ["INBOX", "Label_17"]))
 
         thread.apply(edits.map(\.inverse))
-        XCTAssertEqual(thread.split, .important)
-        XCTAssertEqual(thread.messages.first { $0.id == "older" }?.labels, ["IMPORTANT"])
-        XCTAssertEqual(thread.messages.first { $0.id == "first" }?.labels, ["IMPORTANT", "INBOX", "STARRED"])
-        XCTAssertEqual(thread.messages.first { $0.id == "arrived" }?.labels, ["INBOX", "Label_17"])
+        #expect(thread.split == .important)
+        #expect(thread.messages.first { $0.id == "older" }?.labels == ["IMPORTANT"])
+        #expect(thread.messages.first { $0.id == "first" }?.labels == ["IMPORTANT", "INBOX", "STARRED"])
+        #expect(thread.messages.first { $0.id == "arrived" }?.labels == ["INBOX", "Label_17"])
     }
 
-    func testBackRestoresSelectionAndIndependentAnchors() {
+    @Test("Back restores the selection and each mailbox keeps its own anchor")
+    func backRestoresSelectionAndIndependentAnchors() {
         var navigation = MailboxNavigation()
         navigation.select("focused")
         navigation.scroll(to: "anchor")
         navigation.open("focused")
         navigation.back()
-        XCTAssertNil(navigation.threadID)
-        XCTAssertEqual(navigation.selection, "focused")
-        XCTAssertEqual(navigation.anchor, "anchor")
+        #expect(navigation.threadID == nil)
+        #expect(navigation.selection == "focused")
+        #expect(navigation.anchor == "anchor")
 
         navigation.show(.inbox(.other))
         navigation.select("other-focused")
         navigation.scroll(to: "other-anchor")
         navigation.show(.inbox(.important))
-        XCTAssertEqual(navigation.selection, "focused")
-        XCTAssertEqual(navigation.anchor, "anchor")
+        #expect(navigation.selection == "focused")
+        #expect(navigation.anchor == "anchor")
         navigation.show(.inbox(.other))
-        XCTAssertEqual(navigation.anchor, "other-anchor")
+        #expect(navigation.anchor == "other-anchor")
     }
 
-    func testMarkUnreadSetsUnreadWithoutTogglingAnUnreadThreadBack() {
-        var thread = MailThread(id: "x", messages: [
-            message("a", labels: ["INBOX"]),
-            message("b", labels: ["INBOX", "STARRED"]),
-            message("c", labels: ["DRAFT"])
-        ])
+    @Test("Mark unread sets UNREAD without toggling an unread thread back")
+    func markUnreadSetsUnreadWithoutTogglingAnUnreadThreadBack() {
+        var thread = MailThread(
+            id: "x",
+            messages: [
+                message("a", labels: ["INBOX"]),
+                message("b", labels: ["INBOX", "STARRED"]),
+                message("c", labels: ["DRAFT"])
+            ])
 
         let edits = thread.changes(for: .markUnread)
-        XCTAssertEqual(edits, [LabelChange(messageID: "b", label: "UNREAD", add: true, isManualUnread: true)])
+        #expect(edits == [LabelChange(messageID: "b", label: "UNREAD", add: true, isManualUnread: true)])
         thread.apply(edits)
-        XCTAssertTrue(thread.isUnread)
-        XCTAssertEqual(thread.knownUnreadCount, 0)
-        XCTAssertTrue(thread.changes(for: .markUnread).isEmpty)
-        XCTAssertEqual(thread.changes(for: .toggleUnread), edits.map(\.inverse))
-        XCTAssertEqual(thread.messages[1].labels, ["INBOX", "STARRED", "UNREAD"])
+        #expect(thread.isUnread)
+        #expect(thread.knownUnreadCount == 0)
+        #expect(thread.changes(for: .markUnread).isEmpty)
+        #expect(thread.changes(for: .toggleUnread) == edits.map(\.inverse))
+        #expect(thread.messages[1].labels == ["INBOX", "STARRED", "UNREAD"])
     }
 
-    func testManualUnreadSurvivesCacheReloadAndSyncUntilItsLabelIsCleared() throws {
+    @Test("Manual unread survives cache reload and sync until its label is cleared")
+    func manualUnreadSurvivesCacheReloadAndSyncUntilItsLabelIsCleared() throws {
         let read = message("a", labels: ["INBOX"])
         let manuallyUnread = message("a", labels: ["INBOX", "UNREAD"])
         let incomingUnread = message("b", labels: ["INBOX", "UNREAD"])
@@ -82,98 +92,109 @@ final class MailboxTests: XCTestCase {
         thread.apply(thread.changes(for: .toggleUnread))
 
         let cached = try JSONDecoder().decode(MailThread.self, from: JSONEncoder().encode(thread))
-        XCTAssertTrue(cached.isUnread)
-        XCTAssertEqual(cached.knownUnreadCount, 0)
+        #expect(cached.isUnread)
+        #expect(cached.knownUnreadCount == 0)
 
         let synced = MailThread(id: "x", messages: [manuallyUnread, incomingUnread])
-        XCTAssertEqual(synced.knownUnreadCount, 2)
+        #expect(synced.knownUnreadCount == 2)
         var merged = synced.preservingManualUnread(from: cached)
-        XCTAssertEqual(merged.knownUnreadCount, 1)
+        #expect(merged.knownUnreadCount == 1)
 
         let markRead = merged.changes(for: .toggleUnread)
         merged.apply(markRead)
-        XCTAssertFalse(merged.isUnread)
+        #expect(!merged.isUnread)
         merged.apply(markRead.map(\.inverse))
-        XCTAssertTrue(merged.isUnread)
-        XCTAssertEqual(merged.knownUnreadCount, 1)
+        #expect(merged.isUnread)
+        #expect(merged.knownUnreadCount == 1)
 
         let cleared = MailThread(id: "x", messages: [read]).preservingManualUnread(from: cached)
         let markedAgainElsewhere = MailThread(id: "x", messages: [manuallyUnread]).preservingManualUnread(from: cleared)
-        XCTAssertEqual(markedAgainElsewhere.knownUnreadCount, 1)
+        #expect(markedAgainElsewhere.knownUnreadCount == 1)
     }
 
-    func testUnreadCountTracksMessageLabelChanges() {
-        var thread = MailThread(id: "x", messages: [
-            message("a", labels: ["INBOX"]),
-            message("b", labels: ["INBOX", "UNREAD"]),
-            message("c", labels: ["INBOX", "UNREAD"])
-        ])
+    @Test("Unread count tracks message label changes")
+    func unreadCountTracksMessageLabelChanges() {
+        var thread = MailThread(
+            id: "x",
+            messages: [
+                message("a", labels: ["INBOX"]),
+                message("b", labels: ["INBOX", "UNREAD"]),
+                message("c", labels: ["INBOX", "UNREAD"])
+            ])
 
-        XCTAssertEqual(thread.unreadCount, 2)
+        #expect(thread.unreadCount == 2)
         thread.apply([LabelChange(messageID: "b", label: "UNREAD", add: false)])
-        XCTAssertEqual(thread.unreadCount, 1)
+        #expect(thread.unreadCount == 1)
         thread.apply(thread.changes(for: .toggleUnread))
-        XCTAssertEqual(thread.unreadCount, 0)
+        #expect(thread.unreadCount == 0)
     }
 
-    func testLastInboxSplitSurvivesMailboxNavigation() {
+    @Test("Last inbox split survives mailbox navigation")
+    func lastInboxSplitSurvivesMailboxNavigation() {
         var navigation = MailboxNavigation()
-        XCTAssertEqual(navigation.lastInboxSplit, .important)
+        #expect(navigation.lastInboxSplit == .important)
         navigation.show(.inbox(.other))
         navigation.show(.sent)
         navigation.show(.search)
-        XCTAssertEqual(navigation.lastInboxSplit, .other)
+        #expect(navigation.lastInboxSplit == .other)
         navigation.show(.inbox(.important))
-        XCTAssertEqual(navigation.lastInboxSplit, .important)
+        #expect(navigation.lastInboxSplit == .important)
     }
 
-    func testRemovalAdvancesToNextRowAndLastRowFallsBack() {
+    @Test("Removal advances to the next row and the last row falls back")
+    func removalAdvancesToNextRowAndLastRowFallsBack() {
         var navigation = MailboxNavigation()
         navigation.open("middle")
         navigation.reconcile(previous: ["first", "middle", "last"], current: ["first", "last"])
-        XCTAssertNil(navigation.threadID)
-        XCTAssertEqual(navigation.selection, "last")
+        #expect(navigation.threadID == nil)
+        #expect(navigation.selection == "last")
         navigation.reconcile(previous: ["first", "last"], current: ["first"])
-        XCTAssertEqual(navigation.selection, "first")
+        #expect(navigation.selection == "first")
     }
 
-    func testSnoozePresetsKeepLocalNineAMAcrossDaylightSaving() throws {
+    @Test("Snooze presets keep local 9 AM across daylight saving")
+    func snoozePresetsKeepLocalNineAMAcrossDaylightSaving() throws {
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
-        let saturday = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 3, day: 7, hour: 22)))
+        calendar.timeZone = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        let saturday = try #require(calendar.date(from: DateComponents(year: 2026, month: 3, day: 7, hour: 22)))
 
         for (preset, day) in zip(SnoozePreset.allCases, [8, 9, 10, 9]) {
             let expected = calendar.date(from: DateComponents(year: 2026, month: 3, day: day, hour: 9))
-            XCTAssertEqual(preset.date(relativeTo: saturday, calendar: calendar), expected)
+            #expect(preset.date(relativeTo: saturday, calendar: calendar) == expected)
         }
     }
 
-    func testNextWeekUsesTheFirstMondayAfterToday() throws {
+    @Test("Next week uses the first Monday after today")
+    func nextWeekUsesTheFirstMondayAfterToday() throws {
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
-        let sunday = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 6)))
-        let monday = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 7)))
+        calendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+        let sunday = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 6)))
+        let monday = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 7)))
 
-        XCTAssertEqual(SnoozePreset.nextWeek.date(relativeTo: sunday, calendar: calendar),
-                       calendar.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 9)))
-        XCTAssertEqual(SnoozePreset.nextWeek.date(relativeTo: monday, calendar: calendar),
-                       calendar.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 9)))
+        #expect(
+            SnoozePreset.nextWeek.date(relativeTo: sunday, calendar: calendar)
+                == calendar.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 9)))
+        #expect(
+            SnoozePreset.nextWeek.date(relativeTo: monday, calendar: calendar)
+                == calendar.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 9)))
     }
 
-    func testTextFallbackShowsContentWithoutActiveMarkup() {
+    @Test("Plain-text fallback shows content without active markup")
+    func textFallbackShowsContentWithoutActiveMarkup() {
         let html = """
-        <head><title>document</title></head><p>A &amp; B &#x2014; hello</p>
-        <script src="https://invalid.example/test">ignore this text</script><p>Next<br>line</p>
-        """
+            <head><title>document</title></head><p>A &amp; B &#x2014; hello</p>
+            <script src="https://invalid.example/test">ignore this text</script><p>Next<br>line</p>
+            """
         let body = MailText.plainText(fromHTML: html)
-        XCTAssertTrue(body.contains("A & B — hello"))
-        XCTAssertTrue(body.contains("Next\nline"))
-        XCTAssertFalse(body.contains("ignore"))
-        XCTAssertFalse(body.contains("invalid.example"))
-        XCTAssertEqual(MailText.decodeBody(Base64URL.encode(Data("Gmail 🙂".utf8))), "Gmail 🙂")
+        #expect(body.contains("A & B — hello"))
+        #expect(body.contains("Next\nline"))
+        #expect(!body.contains("ignore"))
+        #expect(!body.contains("invalid.example"))
+        #expect(MailText.decodeBody(Base64URL.encode(Data("Gmail 🙂".utf8))) == "Gmail 🙂")
     }
 
     private func message(_ id: String, labels: Set<String>) -> MailMessage {
-        MailMessage(id: id, labels: labels, sender: "Example", subject: "Subject", date: Date(timeIntervalSince1970: 10))
+        MailMessage(
+            id: id, labels: labels, sender: "Example", subject: "Subject", date: Date(timeIntervalSince1970: 10))
     }
 }

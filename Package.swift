@@ -10,5 +10,5 @@ let package = Package(
         .executableTarget(name: "Hypermail", dependencies: ["HypermailCore"]),
         .testTarget(name: "HypermailCoreTests", dependencies: ["HypermailCore"])
     ],
-    swiftLanguageModes: [.v5]
+    swiftLanguageModes: [.v6]
 )

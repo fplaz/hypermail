@@ -1,7 +1,8 @@
-#if os(macOS)
 import AppKit
 import Foundation
 import Observation
+import os
+
 #if SWIFT_PACKAGE
 import HypermailCore
 #endif
@@ -86,10 +87,11 @@ final class MailboxStore {
         do {
             if let data = try Keychain.load("google-account") {
                 let saved = try JSONDecoder().decode(GoogleCredentials.self, from: data)
+                Logger.auth.info("Opening saved account \(saved.email, privacy: .private)")
                 try await activate(saved)
             }
         } catch {
-            report(error, fallback: "Hypermail couldn’t open your saved account.")
+            report(error, fallback: "Hypermail couldn’t open your saved account.", log: .auth)
         }
     }
 
@@ -97,8 +99,7 @@ final class MailboxStore {
         guard !isSamplePreview else { return }
         var delay = 0
         while !Task.isCancelled {
-            do { try await Task.sleep(for: .seconds(delay == 0 ? (NSApp.isActive ? 15 : 60) : delay)) }
-            catch { return }
+            do { try await Task.sleep(for: .seconds(delay == 0 ? (NSApp.isActive ? 15 : 60) : delay)) } catch { return }
             await refresh()
             delay = syncNotice != nil ? min(max(30, delay * 2), 120) : 0
         }
@@ -109,7 +110,7 @@ final class MailboxStore {
         do {
             connect(try GoogleClient.configured())
         } catch {
-            report(error, fallback: "Hypermail couldn’t load its Google sign-in configuration.")
+            report(error, fallback: "Hypermail couldn’t load its Google sign-in configuration.", log: .auth)
         }
     }
 
@@ -124,31 +125,40 @@ final class MailboxStore {
         guard !isConnecting, !isDisconnecting else { return }
         isConnecting = true
         notice = nil
+        let kind = credentials == nil ? "new account" : "reconnect"
+        Logger.auth.info("Sign-in started (\(kind, privacy: .public))")
         authTask = Task { [weak self] in
             guard let self else { return }
-            defer { self.isConnecting = false; self.authTask = nil }
+            defer {
+                self.isConnecting = false
+                self.authTask = nil
+            }
             do {
                 let signedIn = try await BrowserSignIn.connect(client: client, existing: credentials)
                 try Task.checkCancellation()
                 try Keychain.save(JSONEncoder().encode(signedIn.credentials), as: "google-account")
-                NSApp.activate(ignoringOtherApps: true)
+                Logger.auth.info("Signed in as \(signedIn.credentials.email, privacy: .private)")
+                NSApp.activate()
                 try await activate(signedIn.credentials, access: signedIn.access)
             } catch is CancellationError {
+                Logger.auth.info("Sign-in canceled")
                 notice = "Sign-in canceled."
             } catch OAuthError.invalidGrant where credentials == nil {
+                Logger.auth.error("Sign-in failed: the authorization code expired or was already used")
                 notice = "Google sign-in expired. Try signing in again."
             } catch {
-                report(error, fallback: "Google sign-in couldn’t finish. Try again.")
+                report(error, fallback: "Google sign-in couldn’t finish. Try again.", log: .auth)
             }
         }
     }
 
     func disconnect() async {
         guard let credentials, !isConnecting, !isApplying else { return }
+        Logger.auth.info("Disconnecting \(credentials.email, privacy: .private)")
         do {
             try Keychain.remove("google-account")
         } catch {
-            report(error, fallback: "Hypermail couldn’t remove the account from Keychain.")
+            report(error, fallback: "Hypermail couldn’t remove the account from Keychain.", log: .keychain)
             return
         }
         resetMailbox()
@@ -156,12 +166,15 @@ final class MailboxStore {
         api = nil
         isDisconnecting = true
         defer { isDisconnecting = false }
-        do { try Keychain.remove(snoozeKey(for: credentials)) }
-        catch { report(error, fallback: "Hypermail couldn’t remove its local snoozes.") }
-        do { try await cache.clear() }
-        catch { report(error, fallback: "Hypermail couldn’t remove its local mailbox cache.") }
-        do { try await GoogleOAuth().revoke(credentials.refreshToken) }
-        catch {
+        do { try Keychain.remove(snoozeKey(for: credentials)) } catch {
+            report(error, fallback: "Hypermail couldn’t remove its local snoozes.", log: .keychain)
+        }
+        do { try await cache.clear() } catch {
+            report(error, fallback: "Hypermail couldn’t remove its local mailbox cache.", log: .cache)
+        }
+        do { try await GoogleOAuth().revoke(credentials.refreshToken) } catch {
+            Logger.auth.error(
+                "Couldn’t revoke Google access while disconnecting: \(error.logSummary, privacy: .public)")
             notice = [notice, "Remove Hypermail’s access in your Google Account settings to finish revoking access."]
                 .compactMap { $0 }.joined(separator: " ")
         }
@@ -200,10 +213,15 @@ final class MailboxStore {
                     scheduleSnoozeWake()
                 }
             } catch {
-                report(error, fallback: "Hypermail couldn’t read its local snoozes.")
+                report(error, fallback: "Hypermail couldn’t read its local snoozes.", log: .keychain)
             }
             do {
                 if let saved = try await cache.load(account: credentials.subject), generation == signIn {
+                    Logger.cache.info(
+                        """
+                        Loaded cache: \(saved.threads.count, privacy: .public) threads, \
+                        \(saved.bodies.count, privacy: .public) bodies
+                        """)
                     threads = Dictionary(uniqueKeysWithValues: saved.threads.map { ($0.id, $0) })
                     bodies = saved.bodies
                     historyID = saved.historyID
@@ -212,15 +230,23 @@ final class MailboxStore {
                     selectNearest(previous: [])
                 }
             } catch {
-                report(error, fallback: "The local cache couldn’t be read. Hypermail will reload your Gmail inbox.")
+                report(
+                    error, fallback: "The local cache couldn’t be read. Hypermail will reload your Gmail inbox.",
+                    log: .cache)
             }
         }
         guard generation == signIn else { return }
         await refresh()
         if let api {
-            let fetched = try? await api.labels()
-            guard generation == signIn, let fetched else { return }
-            labels = fetched.filter { $0.type == "user" }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            let fetched: [GmailLabel]
+            do { fetched = try await api.labels() } catch {
+                Logger.sync.error("Couldn’t load Gmail labels: \(error.logSummary, privacy: .public)")
+                return
+            }
+            guard generation == signIn else { return }
+            labels = fetched.filter { $0.type == "user" }.sorted {
+                $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            }
         }
     }
 
@@ -229,12 +255,19 @@ final class MailboxStore {
         isSyncing = true
         let account = generation
         let state = revision
+        let started = Date()
         defer { if account == generation { isSyncing = false } }
         do {
             if let historyID {
+                Logger.sync.debug("Incremental sync started")
                 do {
                     let delta = try await api.delta(since: historyID)
                     guard generation == account, revision == state else { return }
+                    Logger.sync.info(
+                        """
+                        Incremental sync finished in \(-started.timeIntervalSinceNow, format: .fixed(precision: 2), privacy: .public)s: \
+                        \(delta.threads.count, privacy: .public) changed, \(delta.missingIDs.count, privacy: .public) removed
+                        """)
                     let previous = visibleThreads.map(\.id)
                     for id in delta.missingIDs {
                         if let removed = threads.removeValue(forKey: id) {
@@ -248,15 +281,24 @@ final class MailboxStore {
                     return
                 } catch GmailError.http(404) {
                     // History has expired. A new snapshot replaces the cached Inbox membership.
+                    Logger.sync.notice("Gmail history expired. Running a full sync.")
                 }
+            } else {
+                Logger.sync.debug("Full sync started")
             }
             let profile = try await api.profile()
             let initial = try await api.page(label: "INBOX")
             guard generation == account, revision == state else { return }
+            Logger.sync.info(
+                """
+                Full sync finished in \(-started.timeIntervalSinceNow, format: .fixed(precision: 2), privacy: .public)s: \
+                \(initial.threads.count, privacy: .public) inbox threads
+                """)
             let previous = visibleThreads.map(\.id)
-            threads = Dictionary(uniqueKeysWithValues: initial.threads.map { thread in
-                (thread.id, thread.preservingManualUnread(from: threads[thread.id]))
-            })
+            threads = Dictionary(
+                uniqueKeysWithValues: initial.threads.map { thread in
+                    (thread.id, thread.preservingManualUnread(from: threads[thread.id]))
+                })
             let liveMessageIDs = Set(initial.threads.flatMap { $0.messages.map(\.id) })
             bodies = bodies.filter { liveMessageIDs.contains($0.key) }
             inboxNextPage = initial.nextPage
@@ -269,8 +311,15 @@ final class MailboxStore {
             await loadCurrentView()
         } catch {
             guard generation == account else { return }
+            Logger.sync.error(
+                """
+                Sync failed after \(-started.timeIntervalSinceNow, format: .fixed(precision: 2), privacy: .public)s: \
+                \(error.logSummary, privacy: .public)
+                """)
             if !markReconnectIfNeeded(error) {
-                syncNotice = (error as? LocalizedError)?.errorDescription ?? "Gmail couldn’t refresh. Try again when you’re online."
+                syncNotice =
+                    (error as? LocalizedError)?.errorDescription
+                    ?? "Gmail couldn’t refresh. Try again when you’re online."
             }
         }
     }
@@ -307,8 +356,7 @@ final class MailboxStore {
         if case .inbox = view { return }
         if view == .search {
             guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-            do { try await Task.sleep(for: .milliseconds(280)) }
-            catch { return }
+            do { try await Task.sleep(for: .milliseconds(280)) } catch { return }
         }
         await fetchPage(view, next: false)
     }
@@ -345,13 +393,13 @@ final class MailboxStore {
         default: gmailQuery = nil
         }
         let pageToken: String?
-        if case .inbox = view { pageToken = inboxNextPage }
-        else { pageToken = pages[view] }
+        if case .inbox = view { pageToken = inboxNextPage } else { pageToken = pages[view] }
 
         do {
             let page = try await api.page(label: view.gmailLabel, query: gmailQuery, after: next ? pageToken : nil)
             guard generation == account, revision == state, !Task.isCancelled,
-                  !isSearch || (query == capturedQuery && searchRequest == requestID) else { return }
+                !isSearch || (query == capturedQuery && searchRequest == requestID)
+            else { return }
             let previous = visibleThreads.map(\.id)
             merge(page.threads)
             if case .inbox = view {
@@ -366,7 +414,7 @@ final class MailboxStore {
             saveCache()
         } catch {
             guard generation == account, !Task.isCancelled, !isSearch || searchRequest == requestID else { return }
-            report(error, fallback: "Gmail couldn’t load this page. Try again.")
+            report(error, fallback: "Gmail couldn’t load this page. Try again.", log: .sync)
         }
     }
 
@@ -414,7 +462,8 @@ final class MailboxStore {
 
     var snoozableThread: MailThread? {
         guard targets.count == 1, let id = targets.first, let thread = threads[id],
-              thread.split != nil, snoozedUntil[id] == nil else { return nil }
+            thread.split != nil, snoozedUntil[id] == nil
+        else { return nil }
         return thread
     }
 
@@ -427,7 +476,7 @@ final class MailboxStore {
                 try Keychain.save(JSONEncoder().encode(updated), as: snoozeKey(for: credentials))
             }
         } catch {
-            report(error, fallback: "Hypermail couldn’t save the snooze.")
+            report(error, fallback: "Hypermail couldn’t save the snooze.", log: .keychain)
             return
         }
         let previous = visibleThreads.map(\.id)
@@ -446,8 +495,7 @@ final class MailboxStore {
         snoozeTimer?.cancel()
         guard let next = snoozedUntil.values.min() else { return }
         snoozeTimer = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(max(0, min(60, next.timeIntervalSinceNow)))) }
-            catch { return }
+            do { try await Task.sleep(for: .seconds(max(0, min(60, next.timeIntervalSinceNow)))) } catch { return }
             guard let self else { return }
             let now = Date()
             let remaining = snoozedUntil.filter { $0.value > now }
@@ -461,7 +509,9 @@ final class MailboxStore {
     }
 
     func loadBodies(for id: String) async {
-        guard let api, let thread = threads[id], thread.messages.contains(where: { bodies[$0.id] == nil }) else { return }
+        guard let api, let thread = threads[id], thread.messages.contains(where: { bodies[$0.id] == nil }) else {
+            return
+        }
         let account = generation
         bodyFailure = nil
         do {
@@ -471,6 +521,7 @@ final class MailboxStore {
             saveCache()
         } catch {
             guard generation == account, navigation.threadID == id, !Task.isCancelled else { return }
+            Logger.sync.error("Couldn’t load thread \(id, privacy: .private): \(error.logSummary, privacy: .public)")
             if markReconnectIfNeeded(error) { return }
             bodyFailure = "Gmail couldn’t load this conversation."
         }
@@ -489,8 +540,7 @@ final class MailboxStore {
     func markUnreadAndReturn() {
         guard canMarkUnreadAndReturn, let thread = currentThread else { return }
         if !thread.isUnread { triage(.markUnread) }
-        if case .inbox = navigation.view { back() }
-        else { show(.inbox(thread.split ?? .important)) }
+        if case .inbox = navigation.view { back() } else { show(.inbox(thread.split ?? .important)) }
     }
 
     func triage(_ action: TriageAction) {
@@ -553,8 +603,7 @@ final class MailboxStore {
                     undoOperation = Operation(title: "Undo", changes: inverse)
                     undoTitle = operation.title
                     undoTimer = Task { [weak self] in
-                        do { try await Task.sleep(for: .seconds(10)) }
-                        catch { return }
+                        do { try await Task.sleep(for: .seconds(10)) } catch { return }
                         self?.undoOperation = nil
                         self?.undoTitle = nil
                     }
@@ -566,7 +615,9 @@ final class MailboxStore {
                     navigation.open(sourceThread)
                 }
                 selectNearest(previous: previous)
-                report(error, fallback: "Gmail couldn’t confirm that action. Hypermail will check for changes.")
+                report(
+                    error, fallback: "Gmail couldn’t confirm that action. Hypermail will check for changes.",
+                    log: .sync)
             }
         }
     }
@@ -583,7 +634,8 @@ final class MailboxStore {
         return threads.values.filter { thread in
             if case .inbox = view, snoozedUntil[thread.id] != nil { return false }
             if view == .search {
-                return confirmedIDs.contains(thread.id) || (view.includes(thread) && thread.matches(query, bodies: bodies))
+                return confirmedIDs.contains(thread.id)
+                    || (view.includes(thread) && thread.matches(query, bodies: bodies))
             }
             return view.includes(thread)
         }.sorted {
@@ -596,7 +648,10 @@ final class MailboxStore {
     private func merge(_ incoming: [MailThread]) {
         for thread in incoming where !deletedIDs.contains(thread.id) {
             if let previous = threads[thread.id]?.gmailHistoryID.flatMap(UInt64.init),
-               let current = thread.gmailHistoryID.flatMap(UInt64.init), current < previous { continue }
+                let current = thread.gmailHistoryID.flatMap(UInt64.init), current < previous
+            {
+                continue
+            }
             threads[thread.id] = thread.preservingManualUnread(from: threads[thread.id])
         }
     }
@@ -628,8 +683,7 @@ final class MailboxStore {
         let current = generation
         cacheTask?.cancel()
         cacheTask = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(350)) }
-            catch { return }
+            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
             guard let self, generation == current, !isApplying else { return }
             let all = list(.allMail)
             let inbox = all.filter { $0.split != nil }
@@ -638,13 +692,13 @@ final class MailboxStore {
             let recentIDs = Set(cached.prefix(160).flatMap { $0.messages.map(\.id) })
             let cachedBodies = bodies.filter { recentIDs.contains($0.key) && $0.value.utf8.count <= 256_000 }
             let historyID = inbox.count > 500 ? nil : self.historyID
-            let snapshot = CachedMailbox(account: credentials.subject, threads: cached, bodies: cachedBodies,
-                                         historyID: historyID, nextInboxPage: historyID == nil ? nil : inboxNextPage,
-                                         lastSync: lastSync)
-            do { try await cache.save(snapshot) }
-            catch {
+            let snapshot = CachedMailbox(
+                account: credentials.subject, threads: cached, bodies: cachedBodies,
+                historyID: historyID, nextInboxPage: historyID == nil ? nil : inboxNextPage,
+                lastSync: lastSync)
+            do { try await cache.save(snapshot) } catch {
                 guard generation == current else { return }
-                report(error, fallback: "Hypermail couldn’t save its encrypted cache.")
+                report(error, fallback: "Hypermail couldn’t save its encrypted cache.", log: .cache)
             }
         }
     }
@@ -684,6 +738,7 @@ final class MailboxStore {
     private func markReconnectIfNeeded(_ error: Error) -> Bool {
         switch error {
         case OAuthError.invalidGrant, GmailError.http(401), GmailError.needsSignIn:
+            Logger.auth.notice("Gmail access needs reconnecting: \(error.logSummary, privacy: .public)")
             needsReconnect = true
             notice = "Reconnect your Gmail account to continue syncing."
             return true
@@ -691,9 +746,10 @@ final class MailboxStore {
         }
     }
 
-    private func report(_ error: Error, fallback: String) {
+    /// Logs the failure, then shows it to the user. `fallback` is a fixed user-facing message, so it's public.
+    private func report(_ error: Error, fallback: String, log: Logger) {
+        log.error("\(fallback, privacy: .public) [\(error.logSummary, privacy: .public)]")
         guard !markReconnectIfNeeded(error) else { return }
         notice = (error as? LocalizedError)?.errorDescription ?? fallback
     }
 }
-#endif

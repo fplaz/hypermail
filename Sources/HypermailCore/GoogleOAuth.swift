@@ -1,7 +1,5 @@
 import Foundation
-#if canImport(FoundationNetworking)
-import FoundationNetworking
-#endif
+import os
 
 public struct GoogleClient: Codable, Sendable {
     public let clientID: String
@@ -22,7 +20,8 @@ public struct GoogleClient: Codable, Sendable {
 
     public static func fromEnvironment(_ environment: [String: String]) throws -> Self? {
         guard let id = environment[clientIDKey]?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !id.isEmpty else { return nil }
+            !id.isEmpty
+        else { return nil }
         guard isClientID(id) else { throw OAuthError.invalidEnvironmentClient }
         let secret = environment[clientSecretKey]?.trimmingCharacters(in: .whitespacesAndNewlines)
         return Self(clientID: id, clientSecret: secret == "" ? nil : secret)
@@ -33,7 +32,8 @@ public struct GoogleClient: Codable, Sendable {
         for line in contents.split(whereSeparator: \.isNewline) {
             let parts = line.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
             guard let key = parts.first?.trimmingCharacters(in: .whitespaces),
-                  key == clientIDKey || key == clientSecretKey else { continue }
+                key == clientIDKey || key == clientSecretKey
+            else { continue }
             guard parts.count == 2 else { throw OAuthError.invalidClientConfiguration }
             let value = parts[1].trimmingCharacters(in: .whitespaces)
             if let quote = value.first, quote == "\"" || quote == "'" {
@@ -52,8 +52,8 @@ public struct GoogleClient: Codable, Sendable {
     public static func installed(from data: Data) throws -> Self {
         struct Configuration: Decodable { let installed: GoogleClient }
         guard data.count <= 65_536,
-              let client = try? JSONDecoder().decode(Configuration.self, from: data).installed,
-              isClientID(client.clientID)
+            let client = try? JSONDecoder().decode(Configuration.self, from: data).installed,
+            isClientID(client.clientID)
         else { throw OAuthError.invalidClientFile }
         return client
     }
@@ -79,7 +79,8 @@ public struct GoogleCredentials: Codable, Sendable {
 }
 
 public enum OAuthError: LocalizedError {
-    case invalidClient, invalidClientFile, invalidEnvironmentClient, invalidClientConfiguration, missingClientID, missingClientSecret
+    case invalidClient, invalidClientFile, invalidEnvironmentClient, invalidClientConfiguration, missingClientID,
+        missingClientSecret
     case badIdentity, noRefreshToken, missingPermission, invalidResponse
     case cancelled, workspacePolicy, invalidGrant, browserUnavailable, callbackUnavailable, timedOut, wrongAccount
 
@@ -87,12 +88,16 @@ public enum OAuthError: LocalizedError {
         switch self {
         case .invalidClient: return "Check that your Google OAuth client is active and registered as a Desktop app."
         case .invalidClientFile: return "Choose the JSON file for a Google OAuth Desktop app client."
-        case .invalidEnvironmentClient: return "Set HYPERMAIL_GOOGLE_CLIENT_ID to the client ID from your Google OAuth Desktop app."
-        case .invalidClientConfiguration: return "Use NAME=value for each Google client setting in Hypermail’s .env file."
+        case .invalidEnvironmentClient:
+            return "Set HYPERMAIL_GOOGLE_CLIENT_ID to the client ID from your Google OAuth Desktop app."
+        case .invalidClientConfiguration:
+            return "Use NAME=value for each Google client setting in Hypermail’s .env file."
         case .missingClientID:
-            return "Google client ID is missing. Set HYPERMAIL_GOOGLE_CLIENT_ID in ~/Library/Application Support/Hypermail/.env and try again."
+            return
+                "Google client ID is missing. Set HYPERMAIL_GOOGLE_CLIENT_ID in ~/Library/Application Support/Hypermail/.env and try again."
         case .missingClientSecret:
-            return "Google requires the secret for this OAuth client. Set HYPERMAIL_GOOGLE_CLIENT_SECRET for the same client ID and try again."
+            return
+                "Google requires the secret for this OAuth client. Set HYPERMAIL_GOOGLE_CLIENT_SECRET for the same client ID and try again."
         case .badIdentity: return "Hypermail couldn’t confirm the identity returned by Google."
         case .noRefreshToken: return "Google didn’t return offline access. Try connecting again."
         case .missingPermission: return "Grant Gmail access in the Google consent screen and try again."
@@ -119,9 +124,9 @@ public enum OAuthCallback: Equatable, Sendable {
     public static func parse(requestLine: String, state: String) -> Self? {
         let parts = requestLine.split(separator: " ")
         guard parts.count == 3, parts[0] == "GET", parts[2].hasPrefix("HTTP/1."),
-              parts[1].hasPrefix(path),
-              let url = URLComponents(string: "http://127.0.0.1" + parts[1]),
-              url.path == path, url.fragment == nil
+            parts[1].hasPrefix(path),
+            let url = URLComponents(string: "http://127.0.0.1" + parts[1]),
+            url.path == path, url.fragment == nil
         else { return nil }
 
         let parameters = url.queryItems ?? []
@@ -147,8 +152,10 @@ public struct GoogleOAuth: Sendable {
 
     public init(transport: HTTPTransport = .ephemeral) { self.transport = transport }
 
-    public func authorizationURL(client: GoogleClient, redirect: URL, state: String, nonce: String,
-                                 challenge: String, loginHint: String? = nil) -> URL {
+    public func authorizationURL(
+        client: GoogleClient, redirect: URL, state: String, nonce: String,
+        challenge: String, loginHint: String? = nil
+    ) -> URL {
         var components = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
         let fields = [
             "client_id": client.clientID, "redirect_uri": redirect.absoluteString,
@@ -163,24 +170,35 @@ public struct GoogleOAuth: Sendable {
         return components.url!
     }
 
-    public func exchange(client: GoogleClient, code: String, redirect: URL, verifier: String,
-                         nonce: String) async throws -> (access: Access, refresh: String, subject: String) {
-        let response = try await token(client: client, fields: [
-            "code": code, "redirect_uri": redirect.absoluteString, "code_verifier": verifier,
-            "grant_type": "authorization_code"
-        ])
+    public func exchange(
+        client: GoogleClient, code: String, redirect: URL, verifier: String,
+        nonce: String
+    ) async throws -> (access: Access, refresh: String, subject: String) {
+        let response = try await token(
+            client: client,
+            fields: [
+                "code": code, "redirect_uri": redirect.absoluteString, "code_verifier": verifier,
+                "grant_type": "authorization_code"
+            ])
         if let scope = response.scope, !scope.split(separator: " ").contains(Substring(Self.gmailScope)) {
+            Logger.oauth.error("Token exchange succeeded without the Gmail scope")
             throw OAuthError.missingPermission
         }
-        guard let refresh = response.refreshToken, !refresh.isEmpty else { throw OAuthError.noRefreshToken }
+        guard let refresh = response.refreshToken, !refresh.isEmpty else {
+            Logger.oauth.error("Token exchange returned no refresh token")
+            throw OAuthError.noRefreshToken
+        }
         let subject = try subject(from: response.idToken, client: client, nonce: nonce)
         return (response.access, refresh, subject)
     }
 
     public func refresh(_ credentials: GoogleCredentials) async throws -> Access {
-        try await token(client: credentials.client, fields: [
-            "refresh_token": credentials.refreshToken, "grant_type": "refresh_token"
-        ]).access
+        try await token(
+            client: credentials.client,
+            fields: [
+                "refresh_token": credentials.refreshToken, "grant_type": "refresh_token"
+            ]
+        ).access
     }
 
     public func revoke(_ refreshToken: String) async throws {
@@ -190,7 +208,10 @@ public struct GoogleOAuth: Sendable {
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.httpBody = Self.form(["token": refreshToken])
         let (_, response) = try await transport.send(request)
-        guard response.statusCode == 200 else { throw OAuthError.invalidResponse }
+        guard response.statusCode == 200 else {
+            Logger.oauth.error("Token revocation returned HTTP \(response.statusCode, privacy: .public)")
+            throw OAuthError.invalidResponse
+        }
     }
 
     public struct Access: Sendable {
@@ -226,11 +247,16 @@ public struct GoogleOAuth: Sendable {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         if (200..<300).contains(response.statusCode),
-           let token = try? decoder.decode(TokenResponse.self, from: data), !token.accessToken.isEmpty {
+            let token = try? decoder.decode(TokenResponse.self, from: data), !token.accessToken.isEmpty
+        {
             return token
         }
         let failure = try? decoder.decode(Failure.self, from: data)
         let description = failure?.errorDescription?.lowercased() ?? ""
+        // OAuth error codes are fixed strings from RFC 6749, so they're safe to log. Descriptions aren't logged.
+        let code = failure?.error ?? "unreadable"
+        Logger.oauth.error(
+            "Token endpoint returned HTTP \(response.statusCode, privacy: .public): \(code, privacy: .public)")
         switch failure?.error {
         case "invalid_grant": throw OAuthError.invalidGrant
         case "invalid_client", "deleted_client": throw OAuthError.invalidClient
@@ -254,13 +280,16 @@ public struct GoogleOAuth: Sendable {
         // This token is received directly from Google's fixed TLS token endpoint, with redirects disabled.
         let segments = token?.split(separator: ".") ?? []
         guard segments.count == 3,
-              let data = Base64URL.decode(String(segments[1])),
-              let claims = try? JSONDecoder().decode(Claims.self, from: data),
-              ["https://accounts.google.com", "accounts.google.com"].contains(claims.iss),
-              claims.aud == client.clientID, claims.azp == nil || claims.azp == client.clientID,
-              claims.nonce == nonce, claims.exp > Date().timeIntervalSince1970,
-              !claims.sub.isEmpty, claims.sub.count <= 255
-        else { throw OAuthError.badIdentity }
+            let data = Base64URL.decode(String(segments[1])),
+            let claims = try? JSONDecoder().decode(Claims.self, from: data),
+            ["https://accounts.google.com", "accounts.google.com"].contains(claims.iss),
+            claims.aud == client.clientID, claims.azp == nil || claims.azp == client.clientID,
+            claims.nonce == nonce, claims.exp > Date().timeIntervalSince1970,
+            !claims.sub.isEmpty, claims.sub.count <= 255
+        else {
+            Logger.oauth.error("Google returned an ID token that failed validation")
+            throw OAuthError.badIdentity
+        }
         return claims.sub
     }
 
@@ -291,9 +320,15 @@ public actor GmailSession {
         let task = Task { [oauth, credentials] in try await oauth.refresh(credentials) }
         refreshing = task
         defer { refreshing = nil }
-        let refreshed = try await task.value
-        access = refreshed
-        return refreshed.token
+        do {
+            let refreshed = try await task.value
+            access = refreshed
+            return refreshed.token
+        } catch {
+            // The token endpoint already logged its status. This also covers transport failures.
+            Logger.oauth.error("Access token refresh failed: \(error.logSummary, privacy: .public)")
+            throw error
+        }
     }
 }
 
