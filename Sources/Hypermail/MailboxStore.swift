@@ -254,7 +254,9 @@ final class MailboxStore {
             let initial = try await api.page(label: "INBOX")
             guard generation == account, revision == state else { return }
             let previous = visibleThreads.map(\.id)
-            threads = Dictionary(uniqueKeysWithValues: initial.threads.map { ($0.id, $0) })
+            threads = Dictionary(uniqueKeysWithValues: initial.threads.map { thread in
+                (thread.id, thread.preservingManualUnread(from: threads[thread.id]))
+            })
             let liveMessageIDs = Set(initial.threads.flatMap { $0.messages.map(\.id) })
             bodies = bodies.filter { liveMessageIDs.contains($0.key) }
             inboxNextPage = initial.nextPage
@@ -595,7 +597,7 @@ final class MailboxStore {
         for thread in incoming where !deletedIDs.contains(thread.id) {
             if let previous = threads[thread.id]?.gmailHistoryID.flatMap(UInt64.init),
                let current = thread.gmailHistoryID.flatMap(UInt64.init), current < previous { continue }
-            threads[thread.id] = thread
+            threads[thread.id] = thread.preservingManualUnread(from: threads[thread.id])
         }
     }
 

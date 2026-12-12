@@ -107,14 +107,20 @@ private struct ThreadRow: View {
     var body: some View {
         let theme = MailTheme(dark: scheme == .dark)
         let message = thread.latest
-        let unreadCount = thread.unreadCount
-        let isUnread = unreadCount > 0
+        let unreadCount = thread.knownUnreadCount
+        let isUnread = thread.isUnread
         HStack(spacing: 10) {
             HStack(spacing: 4) {
                 if isUnread {
-                    Text(unreadCount.formatted())
-                        .font(typography.font(size: 11, weight: .semibold))
-                        .monospacedDigit()
+                    Group {
+                        if unreadCount > 0 {
+                            Text(unreadCount.formatted())
+                                .font(typography.font(size: 11, weight: .semibold))
+                                .monospacedDigit()
+                        } else {
+                            Circle().frame(width: 5, height: 5)
+                        }
+                    }
                         .foregroundStyle(theme.accent)
                         .padding(.horizontal, 6)
                         .frame(minWidth: 21, minHeight: 18)
@@ -171,7 +177,15 @@ private struct ThreadRow: View {
         .onHover { hovering = $0 }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected || focusedRow ? .isSelected : [])
-        .accessibilityValue(isUnread ? (unreadCount == 1 ? "1 unread message" : "\(unreadCount.formatted()) unread messages") : "Read conversation")
+        .accessibilityValue(unreadDescription(count: unreadCount, isUnread: isUnread))
+    }
+
+    private func unreadDescription(count: Int, isUnread: Bool) -> String {
+        switch count {
+        case 0: isUnread ? "Unread conversation" : "Read conversation"
+        case 1: "1 unread message"
+        default: "\(count.formatted()) unread messages"
+        }
     }
 }
 
@@ -197,16 +211,12 @@ struct ThreadReader: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    HStack(alignment: .firstTextBaseline, spacing: 14) {
-                        Text(thread.subject)
-                            .font(typography.font(size: 33, design: .serif))
-                            .tracking(-0.85)
-                            .foregroundStyle(theme.text)
-                            .textSelection(.enabled)
-                            .accessibilityAddTraits(.isHeader)
-                        Spacer(minLength: 6)
-                        triage
-                    }
+                    Text(thread.subject)
+                        .font(typography.font(size: 33, design: .serif))
+                        .tracking(-0.85)
+                        .foregroundStyle(theme.text)
+                        .textSelection(.enabled)
+                        .accessibilityAddTraits(.isHeader)
                     VStack(spacing: 12) {
                         ForEach(thread.messages) { message in
                             messageCard(message, theme: theme)
@@ -226,36 +236,18 @@ struct ThreadReader: View {
                 }
             }
         }
-        .task(id: BodyRequest(ids: thread.messages.map(\.id), retry: retry)) { await store.loadBodies(for: thread.id) }
-    }
-
-    private var triage: some View {
-        HStack(spacing: 8) {
-            if thread.split != nil {
-                Button { store.triage(.done) } label: {
-                    HStack(spacing: 6) {
-                        Text("Mark Done")
-                        KeyCaps(label: "⌘E").accessibilityHidden(true)
-                    }
-                }
-                .controlSize(.regular)
-                .keyboardShortcut("e", modifiers: .command)
-                .disabled(!store.canPerform(.done))
-                .help("Mark Done (⌘E)")
+        .overlay(alignment: .topTrailing) {
+            // Keep the reader shortcut registered without adding a visible or focusable control.
+            Group {
+                Button("Mark Done") { store.triage(.done) }
+                    .keyboardShortcut("e", modifiers: .command)
+                    .disabled(!store.canPerform(.done))
+                    .focusable(false)
             }
-            Menu {
-                Button(thread.isUnread ? "Mark Read" : "Mark Unread") { store.triage(.toggleUnread) }
-                    .disabled(!store.canPerform(.toggleUnread))
-                Button("Toggle Star") { store.triage(.toggleStar) }.disabled(!store.canPerform(.toggleStar))
-                if thread.split == nil {
-                    Button("Mark Not Done") { store.triage(.notDone) }.disabled(!store.canPerform(.notDone))
-                }
-            } label: {
-                Image(systemName: "ellipsis").accessibilityLabel("Conversation actions")
-            }
-            .menuIndicator(.hidden)
-            .fixedSize()
+            .hidden()
+            .accessibilityHidden(true)
         }
+        .task(id: BodyRequest(ids: thread.messages.map(\.id), retry: retry)) { await store.loadBodies(for: thread.id) }
     }
 
     private func messageCard(_ message: MailMessage, theme: MailTheme) -> some View {

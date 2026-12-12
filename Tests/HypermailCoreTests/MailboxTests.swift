@@ -65,12 +65,41 @@ final class MailboxTests: XCTestCase {
         ])
 
         let edits = thread.changes(for: .markUnread)
-        XCTAssertEqual(edits, [LabelChange(messageID: "b", label: "UNREAD", add: true)])
+        XCTAssertEqual(edits, [LabelChange(messageID: "b", label: "UNREAD", add: true, isManualUnread: true)])
         thread.apply(edits)
         XCTAssertTrue(thread.isUnread)
+        XCTAssertEqual(thread.knownUnreadCount, 0)
         XCTAssertTrue(thread.changes(for: .markUnread).isEmpty)
         XCTAssertEqual(thread.changes(for: .toggleUnread), edits.map(\.inverse))
         XCTAssertEqual(thread.messages[1].labels, ["INBOX", "STARRED", "UNREAD"])
+    }
+
+    func testManualUnreadSurvivesCacheReloadAndSyncUntilItsLabelIsCleared() throws {
+        let read = message("a", labels: ["INBOX"])
+        let manuallyUnread = message("a", labels: ["INBOX", "UNREAD"])
+        let incomingUnread = message("b", labels: ["INBOX", "UNREAD"])
+        var thread = MailThread(id: "x", messages: [read])
+        thread.apply(thread.changes(for: .toggleUnread))
+
+        let cached = try JSONDecoder().decode(MailThread.self, from: JSONEncoder().encode(thread))
+        XCTAssertTrue(cached.isUnread)
+        XCTAssertEqual(cached.knownUnreadCount, 0)
+
+        let synced = MailThread(id: "x", messages: [manuallyUnread, incomingUnread])
+        XCTAssertEqual(synced.knownUnreadCount, 2)
+        var merged = synced.preservingManualUnread(from: cached)
+        XCTAssertEqual(merged.knownUnreadCount, 1)
+
+        let markRead = merged.changes(for: .toggleUnread)
+        merged.apply(markRead)
+        XCTAssertFalse(merged.isUnread)
+        merged.apply(markRead.map(\.inverse))
+        XCTAssertTrue(merged.isUnread)
+        XCTAssertEqual(merged.knownUnreadCount, 1)
+
+        let cleared = MailThread(id: "x", messages: [read]).preservingManualUnread(from: cached)
+        let markedAgainElsewhere = MailThread(id: "x", messages: [manuallyUnread]).preservingManualUnread(from: cleared)
+        XCTAssertEqual(markedAgainElsewhere.knownUnreadCount, 1)
     }
 
     func testUnreadCountTracksMessageLabelChanges() {

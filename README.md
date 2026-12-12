@@ -79,6 +79,7 @@ If Google needs the desktop client secret for token exchange, set `HYPERMAIL_GOO
 | Space / Shift–↑ / Shift–↓ | Select or extend the selection in the list |
 | Z | Undo the last successful triage action within ten seconds |
 | / | Search the cache and Gmail |
+| N | Start a new message in your Mac’s default email app |
 
 A thread belongs to Important when a current inbox message carries Gmail’s importance label. Other holds the remaining inbox threads. Mark Done removes Gmail inbox membership while retaining the messages. You can still find the conversation in **Done**, **All Mail**, or search.
 

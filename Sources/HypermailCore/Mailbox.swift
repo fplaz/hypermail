@@ -41,6 +41,7 @@ public struct MailThread: Identifiable, Codable, Equatable, Sendable {
     public let id: String
     public var messages: [MailMessage]
     public let gmailHistoryID: String?
+    private var manuallyUnreadMessageID: String?
 
     public init(id: String, messages: [MailMessage], gmailHistoryID: String? = nil) {
         self.id = id
@@ -56,6 +57,20 @@ public struct MailThread: Identifiable, Codable, Equatable, Sendable {
             if message.isUnread { count += 1 }
         }
     }
+    public var knownUnreadCount: Int {
+        messages.reduce(into: 0) { count, message in
+            if message.isUnread, message.id != manuallyUnreadMessageID { count += 1 }
+        }
+    }
+
+    public func preservingManualUnread(from previous: Self?) -> Self {
+        guard let id = previous?.manuallyUnreadMessageID,
+              messages.contains(where: { $0.id == id && $0.isUnread }) else { return self }
+        var thread = self
+        thread.manuallyUnreadMessageID = id
+        return thread
+    }
+
     public var initialMessageID: String? { messages.last(where: \.isUnread)?.id ?? latest?.id }
 
     public var split: InboxSplit? {
@@ -89,13 +104,16 @@ public struct MailThread: Identifiable, Codable, Equatable, Sendable {
         case .toggleUnread:
             if isUnread {
                 return eligible.filter(\.isUnread).map {
-                    LabelChange(messageID: $0.id, label: "UNREAD", add: false)
+                    LabelChange(messageID: $0.id, label: "UNREAD", add: false,
+                                isManualUnread: $0.id == manuallyUnreadMessageID)
                 }
             }
             return changes(for: .markUnread)
         case .markUnread:
             guard !isUnread else { return [] }
-            return eligible.suffix(1).map { LabelChange(messageID: $0.id, label: "UNREAD", add: true) }
+            return eligible.suffix(1).map {
+                LabelChange(messageID: $0.id, label: "UNREAD", add: true, isManualUnread: true)
+            }
         case .toggleStar:
             let starred = eligible.filter { $0.labels.contains("STARRED") }
             if !starred.isEmpty {
@@ -113,6 +131,10 @@ public struct MailThread: Identifiable, Codable, Equatable, Sendable {
                     messages[index].labels.insert(change.label)
                 } else {
                     messages[index].labels.remove(change.label)
+                }
+                if change.label == "UNREAD" {
+                    if change.add, change.isManualUnread { manuallyUnreadMessageID = change.messageID }
+                    if !change.add, manuallyUnreadMessageID == change.messageID { manuallyUnreadMessageID = nil }
                 }
             }
         }
@@ -147,14 +169,16 @@ public struct LabelChange: Equatable, Sendable {
     public let messageID: String
     public let label: String
     public let add: Bool
+    let isManualUnread: Bool
 
-    public init(messageID: String, label: String, add: Bool) {
+    public init(messageID: String, label: String, add: Bool, isManualUnread: Bool = false) {
         self.messageID = messageID
         self.label = label
         self.add = add
+        self.isManualUnread = isManualUnread
     }
 
-    public var inverse: Self { Self(messageID: messageID, label: label, add: !add) }
+    public var inverse: Self { Self(messageID: messageID, label: label, add: !add, isManualUnread: isManualUnread) }
 }
 
 public struct LabelBatch: Equatable, Sendable {

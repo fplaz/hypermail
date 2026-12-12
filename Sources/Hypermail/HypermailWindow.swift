@@ -8,6 +8,7 @@ import HypermailCore
 struct HypermailWindow: View {
     let store: MailboxStore
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.openURL) private var openURL
     @AppStorage("appearance.colorScheme") private var colorScheme: MailColorScheme = .system
     @AppStorage("appearance.fontSize") private var fontSize: MailFontSize = .medium
     @AppStorage("appearance.fontFamily") private var fontFamily: MailFontFamily = .system
@@ -15,8 +16,9 @@ struct HypermailWindow: View {
     @State private var palette: Palette?
     @State private var focusBeforePalette: Focus?
     @State private var showSettings = false
-    @State private var settingsSection: SettingsSection = .shortcuts
+    @State private var settingsSection: SettingsSection = .commands
     @State private var confirmDisconnect = false
+    @State private var showComposeError = false
     @State private var snoozingThread: MailThread?
     @State private var activeMessage: String?
     @State private var replyScrollRequest = 0
@@ -24,13 +26,31 @@ struct HypermailWindow: View {
 
     fileprivate enum Focus: Hashable { case content, search, palette }
     fileprivate enum Palette: Hashable { case commands, destinations }
+
+    private enum CommandTitle {
+        static let goTo = "Go to..."
+        static let settings = "Settings"
+        static let search = "Search"
+        static let newMessage = "New message"
+        static let done = "Mark as done / undone"
+        static let undone = "Mark undone"
+        static let snooze = "Snooze"
+        static let unreadAndReturn = "Mark Unread and Return to Inbox"
+        static let readStatus = "Mark read / unread"
+        static let star = "Start / remove star"
+        static let undo = "Undo"
+        static let back = "Back to List"
+        static let next = "Next Conversation"
+        static let previous = "Previous Conversation"
+    }
+
     private enum SettingsSection: String, CaseIterable {
-        case shortcuts = "Shortcuts"
+        case commands = "Commands"
         case appearance = "Appearance"
 
         var symbol: String {
             switch self {
-            case .shortcuts: "keyboard"
+            case .commands: "keyboard"
             case .appearance: "circle.lefthalf.filled"
             }
         }
@@ -74,6 +94,11 @@ struct HypermailWindow: View {
             Button("Disconnect", role: .destructive) { Task { await store.disconnect() } }
         } message: {
             Text("Hypermail will remove its local mail cache and your account tokens from this Mac.")
+        }
+        .alert("Couldn’t open a new message", isPresented: $showComposeError) {
+            Button("OK", role: .cancel) { focus = .content }
+        } message: {
+            Text("Check your Mac’s default email app and try again.")
         }
         .sheet(isPresented: $showSettings, onDismiss: {
             focus = store.navigation.view == .search && store.currentThread == nil ? .search : .content
@@ -371,50 +396,48 @@ struct HypermailWindow: View {
     private var commands: [PaletteCommand] {
         let reading = store.currentThread != nil
         var items = [
-            PaletteCommand("Search Mail", icon: "magnifyingglass", key: "/", keywords: "find") { go(to: .search) },
-            PaletteCommand("Go to...", icon: "arrow.turn.down.right", key: "G", keywords: "mailbox folder") {
+            PaletteCommand(CommandTitle.search, icon: "magnifyingglass", key: "/") { go(to: .search) },
+            PaletteCommand(CommandTitle.goTo, icon: "arrow.turn.down.right", key: "G") {
                 openPalette(.destinations)
             },
-            PaletteCommand("Settings", icon: "gearshape", key: "T", keywords: "preferences keyboard shortcuts appearance theme typography font") {
+            PaletteCommand(CommandTitle.settings, icon: "gearshape", key: "T") {
                 showSettings = true
-            }
+            },
+            PaletteCommand(CommandTitle.newMessage, icon: "square.and.pencil", key: "N") { newMessage() }
         ]
         if store.canPerform(.done) {
-            items.insert(PaletteCommand("Mark Done", icon: "tray", key: reading ? "⌘E" : "E", keywords: "archive") { store.triage(.done) }, at: 0)
+            items.insert(PaletteCommand(CommandTitle.done, icon: "tray", key: reading ? "⌘E" : "E") { store.triage(.done) }, at: 0)
         }
         if store.canPerform(.notDone) {
-            items.append(PaletteCommand("Mark Not Done", icon: "arrow.uturn.backward", key: "⇧E",
-                                        keywords: "unarchive move to inbox") { store.triage(.notDone) })
+            items.append(PaletteCommand(CommandTitle.undone, icon: "arrow.uturn.backward", key: "⇧E") { store.triage(.notDone) })
         }
         if let thread = store.snoozableThread {
-            items.append(PaletteCommand("Snooze…", icon: "clock", key: "H") { snoozingThread = thread })
+            items.append(PaletteCommand(CommandTitle.snooze, icon: "clock", key: "H") { snoozingThread = thread })
         }
         if reading, store.canMarkUnreadAndReturn {
-            items.append(PaletteCommand("Mark Unread and Return to Inbox", icon: "envelope.badge", key: "U") {
+            items.append(PaletteCommand(CommandTitle.unreadAndReturn, icon: "envelope.badge", key: "U") {
                 store.markUnreadAndReturn()
             })
         } else if !reading, store.canPerform(.toggleUnread) {
-            items.append(PaletteCommand("Toggle Read Status", icon: "envelope.badge", key: "U",
-                                        keywords: "unread mark read") { store.triage(.toggleUnread) })
+            items.append(PaletteCommand(CommandTitle.readStatus, icon: "envelope.badge", key: "U") { store.triage(.toggleUnread) })
         }
         if store.canPerform(.toggleStar) {
-            items.append(PaletteCommand("Toggle Star", icon: "star", key: "S") { store.triage(.toggleStar) })
+            items.append(PaletteCommand(CommandTitle.star, icon: "star", key: "S") {
+                store.triage(.toggleStar)
+            })
         }
         if store.canUndo {
-            items.append(PaletteCommand("Undo", icon: "arrow.uturn.backward", key: "Z") { store.undo() })
+            items.append(PaletteCommand(CommandTitle.undo, icon: "arrow.uturn.backward", key: "Z") { store.undo() })
         }
         if reading {
-            items.append(PaletteCommand("Back to List", icon: "arrow.left", key: "Esc", keywords: "close thread") { back() })
-            items.append(PaletteCommand("Next Conversation", icon: "arrow.down", key: "O") { store.advance(1) })
-            items.append(PaletteCommand("Previous Conversation", icon: "arrow.up", key: "P") { store.advance(-1) })
-        } else if let id = store.navigation.selection {
-            items.append(PaletteCommand("Open Conversation", icon: "envelope.open", key: "↵") { store.open(id) })
-            items.append(PaletteCommand("Select Conversation", icon: "checkmark.square", key: "Space") { store.toggleSelection() })
+            items.append(PaletteCommand(CommandTitle.back, icon: "arrow.left", key: "Esc") { back() })
+            items.append(PaletteCommand(CommandTitle.next, icon: "arrow.down", key: "O") { store.advance(1) })
+            items.append(PaletteCommand(CommandTitle.previous, icon: "arrow.up", key: "P") { store.advance(-1) })
         }
         if store.credentials != nil {
             items.append(PaletteCommand("Refresh Gmail", icon: "arrow.clockwise") { Task { await store.refresh() } })
             if !store.isConnecting, !store.isApplying {
-                items.append(PaletteCommand("Disconnect Gmail…", icon: "person.crop.circle.badge.minus", keywords: "sign out account") {
+                items.append(PaletteCommand("Disconnect Gmail…", icon: "person.crop.circle.badge.minus") {
                     confirmDisconnect = true
                 })
             }
@@ -475,7 +498,7 @@ struct HypermailWindow: View {
                 ScrollView {
                     Group {
                         switch settingsSection {
-                        case .shortcuts: shortcutList
+                        case .commands: shortcutList
                         case .appearance:
                             AppearanceSettings(colorScheme: $colorScheme, fontSize: $fontSize, fontFamily: $fontFamily)
                         }
@@ -492,31 +515,33 @@ struct HypermailWindow: View {
     private var shortcutList: some View {
         VStack(alignment: .leading, spacing: 22) {
             shortcutSection("Global") {
-                shortcut("Open or close command palette", "⌘K  /  Esc")
-                shortcut("Open mailbox destinations", "G")
-                shortcut("Open Settings", "T")
-                shortcut("Search", "/")
-                shortcut("Switch split inbox", "⌘⌥←  /  ⌘⌥→")
-                shortcut("Mark Done or Mark Not Done", "E  /  ⇧E")
-                shortcut("Snooze conversation", "H")
-                shortcut("Toggle star", "S")
-                shortcut("Undo", "Z")
+                shortcut("Command palette", "⌘K")
+                shortcut(CommandTitle.done, "E")
+                shortcut(CommandTitle.search, "/")
+                shortcut(CommandTitle.goTo, "G")
+                shortcut(CommandTitle.settings, "T")
+                shortcut(CommandTitle.newMessage, "N")
+                shortcut(CommandTitle.snooze, "H")
+                shortcut(CommandTitle.readStatus, "U")
+                shortcut("Star / remove star", "S")
+                shortcut(CommandTitle.undo, "Z")
+                shortcut("Compose new message", "N")
+            }
+            shortcutSection("Within a thread") {
+                shortcut("Navigate replies", "↑  /  ↓")
+                shortcut("Expand all replies", "X")
+                shortcut("Collapse all replies", "C")
+                shortcut("Previous conversation", "O")
+                shortcut("Next conversation", "P")
+                shortcut("Reply", "R")
+                shortcut("Reply all", "A")
+                shortcut("Back to list", "Esc")
             }
             shortcutSection("From a list view") {
                 shortcut("Navigate conversations", "↑  /  ↓")
-                shortcut("Open selected conversation", "↵")
-                shortcut("Select or extend selection", "Space  /  ⇧↑  /  ⇧↓")
-                shortcut("Toggle read status", "U")
-            }
-            shortcutSection("Within a thread") {
-                shortcut("Next or previous conversation", "O  /  P")
-                shortcut("Navigate replies", "↑  /  ↓")
-                shortcut("Next reply", "N")
-                shortcut("Expand or collapse active message", "Space")
-                shortcut("Expand or collapse all replies", "X  /  C")
-                shortcut("Mark Done", "⌘E")
-                shortcut("Mark unread and return to inbox", "U")
-                shortcut("Back to list", "Esc")
+                shortcut("Open conversation", "↵")
+                shortcut("Select conversation", "Space")
+                shortcut("navigate split inboxes", "⌥⌘←  /  ⌥⌘→")
             }
         }
     }
@@ -580,6 +605,12 @@ struct HypermailWindow: View {
         focus = focusBeforePalette ?? .content
     }
 
+    private func newMessage() {
+        openURL(URL(string: "mailto:")!) { accepted in
+            if !accepted { showComposeError = true }
+        }
+    }
+
     private func handle(_ press: KeyPress) -> KeyPress.Result {
         guard palette == nil, !showSettings, snoozingThread == nil else { return .ignored }
         let typingModifier: EventModifiers = [.command, .option, .control]
@@ -605,7 +636,7 @@ struct HypermailWindow: View {
         }
         let key = press.characters.lowercased()
         let shift = press.modifiers.contains(.shift)
-        if press.phase == .repeat, !["n", "o", "p"].contains(key) { return .ignored }
+        if press.phase == .repeat, !["o", "p"].contains(key) { return .ignored }
         if press.key == .space, !shift {
             if let thread = store.currentThread {
                 let id = thread.messages.first { $0.id == activeMessage }?.id ?? thread.initialMessageID
@@ -623,7 +654,7 @@ struct HypermailWindow: View {
         case "o", "p":
             guard store.navigation.threadID != nil else { return .ignored }
             store.advance(key == "o" ? 1 : -1)
-        case "n" where store.navigation.threadID != nil: moveReply(1)
+        case "n" where !shift: newMessage()
         case "e": store.triage(shift ? .notDone : .done)
         case "u":
             if store.navigation.threadID != nil { store.markUnreadAndReturn() }
@@ -661,18 +692,16 @@ struct HypermailWindow: View {
     }
 }
 
-struct PaletteCommand {
+private struct PaletteCommand {
     let title: String
     let icon: String
     let key: String?
-    let keywords: String
     let action: () -> Void
 
-    init(_ title: String, icon: String, key: String? = nil, keywords: String = "", action: @escaping () -> Void) {
+    init(_ title: String, icon: String, key: String? = nil, action: @escaping () -> Void) {
         self.title = title
         self.icon = icon
         self.key = key
-        self.keywords = keywords
         self.action = action
     }
 }
@@ -730,61 +759,46 @@ private struct CommandPalette: View {
     @State private var hovered: Int?
 
     private var filtered: [PaletteCommand] {
+        guard kind == .destinations else { return commands }
         let words = query.split(whereSeparator: \.isWhitespace)
-        let matches = commands.filter { command in
-            let text = command.title + " " + command.keywords
-            return words.allSatisfy { text.localizedStandardContains(String($0)) }
+        return commands.filter { command in
+            words.allSatisfy { command.title.localizedStandardContains(String($0)) }
         }
-        return kind == .destinations ? matches : Array(matches.prefix(9))
     }
 
     var body: some View {
         let theme = MailTheme(dark: scheme == .dark)
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(theme.accent)
-                TextField(kind == .destinations ? "Find a mailbox" : "Type a command", text: $query)
-                    .textFieldStyle(.plain)
-                    .font(typography.font(size: 16))
+            if kind == .destinations {
+                HStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(theme.accent)
+                    TextField("Find a mailbox", text: $query)
+                        .textFieldStyle(.plain)
+                        .font(typography.font(size: 16))
+                        .focused($focus, equals: .palette)
+                        .onSubmit(runSelected)
+                        .onKeyPress(.downArrow) { step(1); return .handled }
+                        .onKeyPress(.upArrow) { step(-1); return .handled }
+                        .onKeyPress(.escape) { dismiss(); return .handled }
+                    Button(action: dismiss) { KeyCaps(label: "Esc") }
+                        .buttonStyle(.plain)
+                        .keyboardShortcut(.cancelAction)
+                        .accessibilityLabel("Close mailboxes")
+                }
+                .padding(15)
+                Rectangle().fill(theme.line).frame(height: 1)
+                options(theme: theme)
+            } else {
+                options(theme: theme)
+                    .focusable()
+                    .focusEffectDisabled()
                     .focused($focus, equals: .palette)
-                    .onSubmit {
-                        if filtered.indices.contains(selected) { run(filtered[selected]) }
-                    }
                     .onKeyPress(.downArrow) { step(1); return .handled }
                     .onKeyPress(.upArrow) { step(-1); return .handled }
+                    .onKeyPress(.return) { runSelected(); return .handled }
                     .onKeyPress(.escape) { dismiss(); return .handled }
-                Button(action: dismiss) { KeyCaps(label: "Esc") }
-                    .buttonStyle(.plain)
-                    .keyboardShortcut(.cancelAction)
-                    .accessibilityLabel("Close commands")
-            }
-            .padding(15)
-            Rectangle().fill(theme.line).frame(height: 1)
-            if filtered.isEmpty {
-                Text(kind == .destinations ? "No matching mailboxes" : "No matching commands")
-                    .font(typography.font(size: 13))
-                    .foregroundStyle(theme.muted)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
-            } else {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(spacing: 1) {
-                            ForEach(Array(filtered.enumerated()), id: \.offset) { index, command in
-                                MailMenuOption(index: index, title: command.title, icon: command.icon,
-                                               selected: selected, hovered: $hovered, action: { run(command) }) {
-                                    if let key = command.key { KeyCaps(label: key) }
-                                }
-                            }
-                        }
-                        .padding(6)
-                    }
-                    .frame(height: CGFloat(min(filtered.count, 9)) * (mailMenuOptionHeight + 1) + 11)
-                    .onChange(of: selected) { _, index in proxy.scrollTo(index) }
-                    .onChange(of: query) { _, _ in proxy.scrollTo(0, anchor: .top) }
-                }
             }
         }
         .foregroundStyle(theme.text)
@@ -806,11 +820,46 @@ private struct CommandPalette: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(kind == .destinations ? "Go to mailbox" : "Commands")
+        .onExitCommand(perform: dismiss)
+    }
+
+    @ViewBuilder
+    private func options(theme: MailTheme) -> some View {
+        let items = filtered
+        if items.isEmpty {
+            Text(kind == .destinations ? "No matching mailboxes" : "No commands available")
+                .font(typography.font(size: 13))
+                .foregroundStyle(theme.muted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+        } else {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 1) {
+                        ForEach(Array(items.enumerated()), id: \.offset) { index, command in
+                            MailMenuOption(index: index, title: command.title, icon: command.icon,
+                                           selected: selected, hovered: $hovered, action: { run(command) }) {
+                                if let key = command.key { KeyCaps(label: key) }
+                            }
+                        }
+                    }
+                    .padding(6)
+                }
+                .frame(height: CGFloat(min(items.count, 9)) * (mailMenuOptionHeight + 1) + 11)
+                .onChange(of: selected) { _, index in proxy.scrollTo(index) }
+                .onChange(of: query) { _, _ in proxy.scrollTo(0, anchor: .top) }
+            }
+        }
     }
 
     private func step(_ offset: Int) {
         hovered = nil
         selected = max(0, min(filtered.count - 1, selected + offset))
+    }
+
+    private func runSelected() {
+        let items = filtered
+        if items.indices.contains(selected) { run(items[selected]) }
     }
 
     private func run(_ command: PaletteCommand) {
