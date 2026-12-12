@@ -7,7 +7,7 @@ import HypermailCore
 /// One conversation's messages, with the inline reply below the message it answers.
 struct ThreadReader: View {
     let store: MailboxStore
-    @Bindable var compose: ComposeStore
+    let compose: ComposeStore
     let thread: MailThread
     let activeMessage: String?
     let expanded: Set<String>
@@ -78,8 +78,9 @@ struct ThreadReader: View {
 
     @ViewBuilder
     private var inlineReply: some View {
-        if let reply = Binding($compose.reply), reply.wrappedValue.threadID == thread.id {
-            InlineReply(reply: reply, focus: focus, send: sendReply, cancel: cancelReply)
+        // Not `Binding($compose.reply)`: that binding force-unwraps on every read and traps when the reply closes.
+        if let draft = compose.reply, draft.threadID == thread.id {
+            InlineReply(reply: compose.binding(for: draft), focus: focus, send: sendReply, cancel: cancelReply)
                 .id(Self.replyID)
         }
     }

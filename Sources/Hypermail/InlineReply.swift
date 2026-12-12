@@ -36,7 +36,8 @@ struct InlineReply: View {
         .foregroundStyle(theme.text)
         .background(theme.elevated, in: shape)
         .overlay { shape.strokeBorder(theme.accent.opacity(0.65)).allowsHitTesting(false) }
-        .onKeyPress(.escape) {
+        // Key down only: a held Esc must cancel once, not again (or go back to the list) as it repeats.
+        .onKeyPress(.escape, phases: .down) { _ in
             cancel()
             return .handled
         }

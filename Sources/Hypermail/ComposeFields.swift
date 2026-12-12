@@ -139,3 +139,20 @@ struct ComposeIconButton: View {
         .accessibilityLabel(label)
     }
 }
+
+extension ComposeStore {
+    /// A binding to the pane's draft that can't trap once the draft is gone. SwiftUI updates a view's bindings one
+    /// more time while removing it, so after the draft closes this reads the last value and ignores writes.
+    func binding(for draft: Message) -> Binding<Message> {
+        Binding(
+            get: { self.message?.id == draft.id ? self.message ?? draft : draft },
+            set: { new in self.updateMessage(draft.id) { $0 = new } })
+    }
+
+    /// A binding to the inline reply that can't trap once the reply is gone. See `binding(for:)` for messages.
+    func binding(for draft: Reply) -> Binding<Reply> {
+        Binding(
+            get: { self.reply?.id == draft.id ? self.reply ?? draft : draft },
+            set: { new in self.updateReply(draft.id) { $0 = new } })
+    }
+}

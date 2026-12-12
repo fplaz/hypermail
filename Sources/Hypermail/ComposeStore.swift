@@ -80,6 +80,13 @@ final class ComposeStore {
     func toggleExpanded() { message?.mode = message?.mode == .expanded ? .normal : .expanded }
     func discardMessage() { message = nil }
 
+    /// Edits the pane's draft, but only while it's still draft `id`. A view that outlives its draft changes nothing.
+    func updateMessage(_ id: UUID, _ change: (inout Message) -> Void) {
+        guard var draft = message, draft.id == id else { return }
+        change(&draft)
+        if draft != message { message = draft }
+    }
+
     // MARK: Reply
 
     /// Opens an inline reply to `original`, or updates the open one when switching between Reply and Reply All.
@@ -111,6 +118,13 @@ final class ComposeStore {
     }
 
     func discardReply() { reply = nil }
+
+    /// Edits the inline reply, but only while it's still draft `id`. A view that outlives its draft changes nothing.
+    func updateReply(_ id: UUID, _ change: (inout Reply) -> Void) {
+        guard var draft = reply, draft.id == id else { return }
+        change(&draft)
+        if draft != reply { reply = draft }
+    }
 
     /// Drops an empty reply once its conversation closes. A reply with text stays until it's sent or discarded.
     func threadChanged(to id: String?) {

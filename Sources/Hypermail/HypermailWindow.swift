@@ -79,7 +79,7 @@ struct HypermailWindow: View {
             expandedMessages = initial.map { [$0] } ?? []
             replyScrollRequest += 1
             compose.threadChanged(to: id)
-            if case .reply = focus { focus = .content }
+            if case .reply = focus { focusMailbox() }
         }
         .task(id: pendingFocus) { await applyPendingFocus() }
         .confirmationDialog("Disconnect Gmail?", isPresented: $confirmDisconnect, titleVisibility: .visible) {

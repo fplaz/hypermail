@@ -43,7 +43,7 @@ struct ComposePane: View {
         .clipShape(shape)
         .overlay { shape.strokeBorder(theme.line).allowsHitTesting(false) }
         .shadow(color: .black.opacity(scheme == .dark ? 0.5 : 0.18), radius: 20, y: 8)
-        .onKeyPress(.escape) {
+        .onKeyPress(.escape, phases: .down) { _ in
             guard message.mode != .minimized else { return .ignored }
             minimize()
             return .handled

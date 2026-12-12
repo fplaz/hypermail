@@ -195,6 +195,8 @@ extension HypermailWindow {
         let typingModifier: EventModifiers = [.command, .option, .control]
         guard focus == .content, press.modifiers.isDisjoint(with: typingModifier) else { return .ignored }
         if press.key == .escape {
+            // A held Esc that just closed a draft or a conversation shouldn't keep going back.
+            guard press.phase == .down else { return .handled }
             if store.navigation.threadID != nil || store.navigation.view == .search {
                 back()
                 return .handled

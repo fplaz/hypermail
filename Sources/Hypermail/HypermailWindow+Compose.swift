@@ -61,12 +61,13 @@ extension HypermailWindow {
 
     @ViewBuilder
     var composeOverlay: some View {
-        @Bindable var compose = compose
-        if let message = Binding($compose.message) {
+        // Not `Binding($compose.message)`: that binding force-unwraps on every read and traps when the pane closes.
+        if let draft = compose.message {
             // The pane sits between the toolbar (82 points with its top inset) and the status bar (37 points).
             let available = CGSize(width: windowSize.width, height: max(0, windowSize.height - 82 - 37))
             ComposePane(
-                message: message, available: available, focus: $focus, requestFocus: { pendingFocus = $0 },
+                message: compose.binding(for: draft), available: available, focus: $focus,
+                requestFocus: { pendingFocus = $0 },
                 minimize: minimizeMessage, restore: restoreMessage, toggleExpanded: compose.toggleExpanded,
                 close: closeMessage, send: { send(.message) }
             )
@@ -96,21 +97,21 @@ extension HypermailWindow {
             switch target {
             case .message:
                 await compose.sendMessage()
-                if compose.message == nil, case .compose = focus { focus = .content }
+                if compose.message == nil, case .compose = focus { focusMailbox() }
             case .reply:
                 let sentID = await compose.sendReply()
                 if let sentID {
                     expandedMessages.insert(sentID)
                     activeMessage = sentID
                 }
-                if compose.reply == nil, case .reply = focus { focus = .content }
+                if compose.reply == nil, case .reply = focus { focusMailbox() }
             }
         }
     }
 
     func minimizeMessage() {
         compose.minimize()
-        if case .compose = focus { focus = .content }
+        if case .compose = focus { focusMailbox() }
     }
 
     func restoreMessage() {
@@ -119,7 +120,7 @@ extension HypermailWindow {
     }
 
     func closeMessage() {
-        guard let message = compose.message, !message.isSending else { return }
+        guard discardRequest == nil, let message = compose.message, !message.isSending else { return }
         if message.isEmpty {
             discard(.message)
         } else {
@@ -128,7 +129,7 @@ extension HypermailWindow {
     }
 
     func cancelReply() {
-        guard let reply = compose.reply, !reply.isSending else { return }
+        guard discardRequest == nil, let reply = compose.reply, !reply.isSending else { return }
         if reply.isEmpty {
             discard(.reply)
         } else {
@@ -141,10 +142,10 @@ extension HypermailWindow {
         switch request {
         case .message:
             compose.discardMessage()
-            if case .compose = focus { focus = .content }
+            if case .compose = focus { focusMailbox() }
         case .reply:
             compose.discardReply()
-            focus = .content
+            focusMailbox()
         case .replaceReply(let all):
             compose.discardReply()
             reply(all: all)
@@ -156,8 +157,18 @@ extension HypermailWindow {
         switch request {
         case .message: pendingFocus = .compose(.body)
         case .reply: pendingFocus = .reply(.body)
-        case .replaceReply: focus = .content
+        case .replaceReply: focusMailbox()
         }
+    }
+
+    /// Gives the keyboard back to the mailbox after a draft field goes away.
+    ///
+    /// Setting `.content` in the same update that removes the focused text field leaves AppKit's first responder
+    /// on nothing, so the mailbox stops getting key presses (R, Esc, arrows) until it's clicked. Clear the focus
+    /// first, then restore it once the field is gone, so SwiftUI sees a real change and moves the responder.
+    func focusMailbox() {
+        focus = nil
+        pendingFocus = .content
     }
 
     /// Moves focus once a newly shown field is in the window. Setting it in the same update can miss the field.
