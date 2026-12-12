@@ -94,8 +94,15 @@ extension HypermailWindow {
 
     var commandHandler: MailCommandHandler {
         MailCommandHandler(
-            enabled: Set(MailCommand.allCases.filter(canPerform)), draftCount: draftTargets.count
+            enabled: Set(MailCommand.allCases.filter(canPerform)), draftCount: draftTargets.count,
+            currentSplit: currentSplit
         ) { perform($0) }
+    }
+
+    /// The split inbox on screen, if the inbox list is showing.
+    private var currentSplit: InboxSplit? {
+        guard case .inbox(let split) = store.navigation.view else { return nil }
+        return split
     }
 
     /// The message a reply answers: the active message in the open conversation, or its latest one.
@@ -133,6 +140,13 @@ extension HypermailWindow {
         case .disconnect: return store.credentials != nil && !store.isConnecting && !store.isApplying
         case .exitSample: return store.credentials == nil && store.isDemo && !store.isSamplePreview
         }
+    }
+
+    /// Shows the split badges once ⌘ has stayed down for a moment; a quick ⌘ shortcut cancels this first.
+    func revealSplitShortcutsAfterDelay() async {
+        guard commandKeyDown else { return }
+        do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+        commandKeyHeld = commandKeyDown
     }
 
     /// True while ⌘ is held over the inbox list, so the split tabs show the ⌘-number that jumps to them.

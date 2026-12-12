@@ -26,7 +26,10 @@ struct HypermailWindow: View {
     @State var replyScrollRequest = 0
     @State var expandedMessages = Set<String>()
     @State var searchOrigin: (view: MailboxView, threadID: String?) = (.inbox(.important), nil)
-    /// ⌘ alone is held down, which reveals the split inboxes' ⌘-number shortcuts.
+    /// ⌘ alone is down right now.
+    @State var commandKeyDown = false
+    /// ⌘ alone has been held long enough to reveal the split inboxes' ⌘-number shortcuts. The delay keeps the
+    /// badges from flashing during ordinary ⌘ shortcuts like ⌘E.
     @State var commandKeyHeld = false
 
     enum Focus: Hashable {
@@ -88,11 +91,16 @@ struct HypermailWindow: View {
             replyScrollRequest += 1
         }
         .onModifierKeysChanged(mask: Self.shortcutModifiers) { _, keys in
-            commandKeyHeld = keys.intersection(Self.shortcutModifiers) == .command
+            commandKeyDown = keys.intersection(Self.shortcutModifiers) == .command
+            if !commandKeyDown { commandKeyHeld = false }
         }
+        .task(id: commandKeyDown) { await revealSplitShortcutsAfterDelay() }
         // Key-up events stop reaching an inactive window, so a ⌘ released elsewhere would leave the badges up.
         .onChange(of: appearsActive) { _, active in
-            if !active { commandKeyHeld = false }
+            if !active {
+                commandKeyDown = false
+                commandKeyHeld = false
+            }
         }
         .onDisappear { compose.saveOpenDrafts() }
         .task(id: pendingFocus) { await applyPendingFocus() }

@@ -28,11 +28,15 @@ struct MailCommandHandler: Equatable {
     let enabled: Set<MailCommand>
     /// How many conversations Discard Drafts would act on, for its menu title.
     let draftCount: Int
+    /// The split inbox on screen, so the menu can offer the neighbouring splits.
+    let currentSplit: InboxSplit?
     let perform: @MainActor (MailCommand) -> Void
 
     func canPerform(_ command: MailCommand) -> Bool { enabled.contains(command) }
 
-    static func == (lhs: Self, rhs: Self) -> Bool { lhs.enabled == rhs.enabled && lhs.draftCount == rhs.draftCount }
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.enabled == rhs.enabled && lhs.draftCount == rhs.draftCount && lhs.currentSplit == rhs.currentSplit
+    }
 }
 
 private struct MailCommandHandlerKey: FocusedValueKey {

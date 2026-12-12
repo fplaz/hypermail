@@ -1,5 +1,9 @@
 import SwiftUI
 
+#if SWIFT_PACKAGE
+import HypermailCore
+#endif
+
 /// The in-app Settings pane, shown over the mailbox like the command palette: keyboard shortcut reference and
 /// appearance options.
 struct HypermailSettings: View {
@@ -180,7 +184,7 @@ struct HypermailSettings: View {
                 shortcut("Select conversation", "Space")
                 shortcut("Clear selection", "Esc")
                 shortcut("Navigate split inboxes", "⌥⌘←  /  ⌥⌘→")
-                shortcut("Jump to split inbox", "⌘1–⌘9")
+                shortcut("Jump to split inbox", Self.splitShortcutRange)
             }
         }
     }
@@ -195,6 +199,12 @@ struct HypermailSettings: View {
                 .background(theme.elevated, in: RoundedRectangle(cornerRadius: 8))
                 .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(theme.line) }
         }
+    }
+
+    /// "⌘1–⌘N" for however many split inboxes have a ⌘-number shortcut.
+    private static var splitShortcutRange: String {
+        let last = InboxSplit.allCases.compactMap(\.shortcutNumber).max() ?? 1
+        return last > 1 ? "⌘1–⌘\(last)" : "⌘1"
     }
 
     private func shortcut(_ title: String, _ keys: String...) -> some View {

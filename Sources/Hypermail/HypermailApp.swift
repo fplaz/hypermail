@@ -57,15 +57,14 @@ private struct HypermailCommands: Commands {
             item("Next Conversation", .next, key: .downArrow, modifiers: [.command, .option])
             item("Previous Conversation", .previous, key: .upArrow, modifiers: [.command, .option])
             Divider()
-            item("Important Inbox", .inbox(.important), key: .leftArrow, modifiers: [.command, .option])
-            item("Other Inbox", .inbox(.other), key: .rightArrow, modifiers: [.command, .option])
-            Divider()
             ForEach(InboxSplit.allCases, id: \.self) { split in
                 // ⌘1…⌘9, matching the badges the split tabs show while ⌘ is held.
                 if let number = split.shortcutNumber, let key = String(number).first {
-                    item(split.rawValue, .inbox(split), key: KeyEquivalent(key))
+                    item("\(split.rawValue) Inbox", .inbox(split), key: KeyEquivalent(key))
                 }
             }
+            item("Previous Split Inbox", .inbox(adjacentSplit(by: -1)), key: .leftArrow, modifiers: [.command, .option])
+            item("Next Split Inbox", .inbox(adjacentSplit(by: 1)), key: .rightArrow, modifiers: [.command, .option])
             Divider()
             item("Search Mail", .search, key: "f")
             item("Go to Mailbox…", .goTo, key: "g", modifiers: [.command, .shift])
@@ -93,6 +92,16 @@ private struct HypermailCommands: Commands {
             item("Mark Unread and Return to Inbox", .markUnreadAndReturn)
             item("Star / Remove Star", .star, key: "l", modifiers: [.command, .shift])
         }
+    }
+
+    /// The split `offset` places from the one on screen, clamped to the ends. Outside the inbox, ⌥⌘← opens the
+    /// first split and ⌥⌘→ the last.
+    private func adjacentSplit(by offset: Int) -> InboxSplit {
+        let splits = InboxSplit.allCases
+        guard let current = mail?.currentSplit, let index = splits.firstIndex(of: current) else {
+            return offset < 0 ? splits[0] : splits[splits.count - 1]
+        }
+        return splits[min(max(index + offset, 0), splits.count - 1)]
     }
 
     private func item(
