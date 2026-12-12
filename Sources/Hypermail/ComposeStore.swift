@@ -77,7 +77,12 @@ final class ComposeStore {
 
     func minimize() { message?.mode = .minimized }
     func restore() { if message?.mode == .minimized { message?.mode = .normal } }
-    func toggleExpanded() { message?.mode = message?.mode == .expanded ? .normal : .expanded }
+    func toggleExpanded() {
+        // Read the mode before writing: `message?.mode = message?.mode …` reads `message` while it's being
+        // modified, which Swift's exclusivity check traps on.
+        guard let mode = message?.mode else { return }
+        message?.mode = mode == .expanded ? .normal : .expanded
+    }
     func discardMessage() { message = nil }
 
     /// Edits the pane's draft, but only while it's still draft `id`. A view that outlives its draft changes nothing.
