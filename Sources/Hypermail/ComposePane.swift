@@ -44,8 +44,9 @@ struct ComposePane: View {
         .overlay { shape.strokeBorder(theme.line).allowsHitTesting(false) }
         .shadow(color: .black.opacity(scheme == .dark ? 0.5 : 0.18), radius: 20, y: 8)
         .onKeyPress(.escape, phases: .down) { _ in
+            // Esc discards, like the X button: an empty draft closes, one with text asks first.
             guard message.mode != .minimized else { return .ignored }
-            minimize()
+            close()
             return .handled
         }
         .animation(.snappy(duration: 0.18), value: message.mode)

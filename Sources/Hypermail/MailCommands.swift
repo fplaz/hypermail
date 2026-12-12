@@ -63,6 +63,6 @@ enum CommandTitle {
     static let reply = "Reply"
     static let replyAll = "Reply All"
     static let send = "Send"
-    static let minimizeMessage = "Minimize new message"
+    static let discardMessage = "Discard new message"
     static let cancelReply = "Cancel reply"
 }
