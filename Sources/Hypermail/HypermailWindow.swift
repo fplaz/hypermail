@@ -8,6 +8,7 @@ struct HypermailWindow: View {
     let store: MailboxStore
     let compose: ComposeStore
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.appearsActive) var appearsActive
     @AppStorage("appearance.colorScheme") private var colorScheme: MailColorScheme = .system
     @AppStorage("appearance.fontSize") private var fontSize: MailFontSize = .medium
     @AppStorage("appearance.fontFamily") private var fontFamily: MailFontFamily = .system
@@ -25,6 +26,8 @@ struct HypermailWindow: View {
     @State var replyScrollRequest = 0
     @State var expandedMessages = Set<String>()
     @State var searchOrigin: (view: MailboxView, threadID: String?) = (.inbox(.important), nil)
+    /// ⌘ alone is held down, which reveals the split inboxes' ⌘-number shortcuts.
+    @State var commandKeyHeld = false
 
     enum Focus: Hashable {
         case content, search, palette
@@ -38,6 +41,9 @@ struct HypermailWindow: View {
         let query: String
         let reading: Bool
     }
+
+    /// Modifiers that change what a shortcut means; ⌘ shows the split badges only when it's the only one held.
+    private static let shortcutModifiers: EventModifiers = [.command, .shift, .option, .control]
 
     private var theme: MailTheme { MailTheme(dark: scheme == .dark) }
     private var typography: MailTypography { MailTypography(size: fontSize, family: fontFamily) }
@@ -79,6 +85,13 @@ struct HypermailWindow: View {
             activeMessage = initial
             expandedMessages = initial.map { [$0] } ?? []
             replyScrollRequest += 1
+        }
+        .onModifierKeysChanged(mask: Self.shortcutModifiers) { _, keys in
+            commandKeyHeld = keys.intersection(Self.shortcutModifiers) == .command
+        }
+        // Key-up events stop reaching an inactive window, so a ⌘ released elsewhere would leave the badges up.
+        .onChange(of: appearsActive) { _, active in
+            if !active { commandKeyHeld = false }
         }
         .onDisappear { compose.saveOpenDrafts() }
         .task(id: pendingFocus) { await applyPendingFocus() }
@@ -235,6 +248,14 @@ struct HypermailWindow: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    .overlay(alignment: .topTrailing) {
+                        if showsSplitShortcuts, let number = split.shortcutNumber {
+                            KeyCaps(label: "⌘\(number)")
+                                .fixedSize()
+                                .offset(x: 12, y: 1)
+                                .allowsHitTesting(false)
+                        }
+                    }
                     .accessibilityAddTraits(split == selected ? .isSelected : [])
                 }
                 Spacer()

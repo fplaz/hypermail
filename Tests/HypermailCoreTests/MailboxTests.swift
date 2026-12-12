@@ -18,6 +18,13 @@ struct MailboxTests {
         #expect(MailThread(id: "z", messages: [message("archived", labels: ["IMPORTANT"])]).split == nil)
     }
 
+    @Test("Splits are numbered from 1 in display order for ⌘-number shortcuts")
+    func splitShortcutNumbers() {
+        #expect(InboxSplit.important.shortcutNumber == 1)
+        #expect(InboxSplit.other.shortcutNumber == 2)
+        #expect(InboxSplit.allCases.compactMap(\.shortcutNumber) == Array(1...min(9, InboxSplit.allCases.count)))
+    }
+
     @Test("Mark done and undo preserve unrelated labels and new messages")
     func markDoneAndUndoPreserveUnrelatedLabelsAndNewMessages() {
         var thread = MailThread(

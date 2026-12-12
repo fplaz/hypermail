@@ -180,6 +180,7 @@ struct HypermailSettings: View {
                 shortcut("Select conversation", "Space")
                 shortcut("Clear selection", "Esc")
                 shortcut("Navigate split inboxes", "⌥⌘←  /  ⌥⌘→")
+                shortcut("Jump to split inbox", "⌘1–⌘9")
             }
         }
     }

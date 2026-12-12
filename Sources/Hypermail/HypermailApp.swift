@@ -60,6 +60,13 @@ private struct HypermailCommands: Commands {
             item("Important Inbox", .inbox(.important), key: .leftArrow, modifiers: [.command, .option])
             item("Other Inbox", .inbox(.other), key: .rightArrow, modifiers: [.command, .option])
             Divider()
+            ForEach(InboxSplit.allCases, id: \.self) { split in
+                // ⌘1…⌘9, matching the badges the split tabs show while ⌘ is held.
+                if let number = split.shortcutNumber, let key = String(number).first {
+                    item(split.rawValue, .inbox(split), key: KeyEquivalent(key))
+                }
+            }
+            Divider()
             item("Search Mail", .search, key: "f")
             item("Go to Mailbox…", .goTo, key: "g", modifiers: [.command, .shift])
         }

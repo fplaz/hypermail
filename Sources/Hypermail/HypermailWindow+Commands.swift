@@ -135,6 +135,14 @@ extension HypermailWindow {
         }
     }
 
+    /// True while ⌘ is held over the inbox list, so the split tabs show the ⌘-number that jumps to them.
+    var showsSplitShortcuts: Bool {
+        guard commandKeyHeld, appearsActive, store.currentThread == nil, case .inbox(let split) = store.navigation.view
+        else { return false }
+        let composing = compose.message.map { $0.mode != .minimized } ?? false
+        return !composing && canPerform(.inbox(split))
+    }
+
     private func perform(_ command: MailCommand) {
         switch command {
         case .search: go(to: .search)

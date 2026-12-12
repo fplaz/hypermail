@@ -3,6 +3,12 @@ import Foundation
 public enum InboxSplit: String, CaseIterable, Codable, Hashable, Sendable {
     case important = "Important"
     case other = "Other"
+
+    /// The number that jumps to this split with ⌘: 1 for the first split, up to 9, then nil.
+    public var shortcutNumber: Int? {
+        guard let index = Self.allCases.firstIndex(of: self), index < 9 else { return nil }
+        return index + 1
+    }
 }
 
 public struct MailMessage: Identifiable, Codable, Equatable, Sendable {
