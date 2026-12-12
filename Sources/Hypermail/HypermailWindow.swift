@@ -99,12 +99,11 @@ struct HypermailWindow: View {
             SnoozeDialog(subject: thread.subject) { date in
                 store.snooze(thread.id, until: date)
             }
-            .preferredColorScheme(colorScheme.preferredScheme)
         }
         .focusedSceneValue(\.mailCommands, commandHandler)
         .font(typography.bodyFont)
         .environment(\.mailTypography, typography)
-        .preferredColorScheme(colorScheme.preferredScheme)
+        .onChange(of: colorScheme, initial: true) { _, choice in choice.apply() }
     }
 
     private var workspace: some View {

@@ -41,7 +41,6 @@ struct HypermailSettings: View {
         .tint(theme.accent)
         .font(typography.bodyFont)
         .environment(\.mailTypography, typography)
-        .preferredColorScheme(colorScheme.preferredScheme)
     }
 
     private var sidebar: some View {

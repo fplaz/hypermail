@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 enum MailColorScheme: String, CaseIterable {
@@ -5,12 +6,20 @@ enum MailColorScheme: String, CaseIterable {
     case light = "Light"
     case dark = "Dark"
 
-    var preferredScheme: ColorScheme? {
-        switch self {
-        case .light: .light
-        case .dark: .dark
-        case .system: nil
-        }
+    /// Applies the scheme to the whole app: windows, sheets, overlays and menus.
+    ///
+    /// This uses `NSApp.appearance` rather than `.preferredColorScheme`, because on macOS
+    /// `.preferredColorScheme(nil)` never clears the appearance an earlier `.light` or `.dark` forced on the
+    /// window, so "System" would stay stuck on the last explicit choice. A nil app appearance follows the
+    /// system setting live.
+    @MainActor
+    func apply() {
+        NSApp.appearance =
+            switch self {
+            case .system: nil
+            case .light: NSAppearance(named: .aqua)
+            case .dark: NSAppearance(named: .darkAqua)
+            }
     }
 }
 
