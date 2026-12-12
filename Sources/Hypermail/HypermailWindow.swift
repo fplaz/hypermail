@@ -8,7 +8,6 @@ struct HypermailWindow: View {
     let store: MailboxStore
     let compose: ComposeStore
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.openSettings) var openSettings
     @AppStorage("appearance.colorScheme") private var colorScheme: MailColorScheme = .system
     @AppStorage("appearance.fontSize") private var fontSize: MailFontSize = .medium
     @AppStorage("appearance.fontFamily") private var fontFamily: MailFontFamily = .system
@@ -16,6 +15,8 @@ struct HypermailWindow: View {
     @State var palette: Palette?
     @State var focusBeforePalette: Focus?
     @State var confirmDisconnect = false
+    @State var showSettings = false
+    @State var focusBeforeSettings: Focus?
     @State var discardRequest: DiscardRequest?
     @State var pendingFocus: Focus?
     @State var windowSize = CGSize.zero
@@ -100,6 +101,9 @@ struct HypermailWindow: View {
                 store.snooze(thread.id, until: date)
             }
             .preferredColorScheme(colorScheme.preferredScheme)
+        }
+        .sheet(isPresented: $showSettings, onDismiss: { focus = focusBeforeSettings ?? .content }) {
+            HypermailSettings { showSettings = false }
         }
         .focusedSceneValue(\.mailCommands, commandHandler)
         .font(typography.bodyFont)

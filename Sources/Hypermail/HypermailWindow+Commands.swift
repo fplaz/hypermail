@@ -33,7 +33,7 @@ extension HypermailWindow {
         items += [
             PaletteCommand(CommandTitle.search, icon: "magnifyingglass", key: "/") { perform(.search) },
             PaletteCommand(CommandTitle.goTo, icon: "arrow.turn.down.right", key: "G") { perform(.goTo) },
-            PaletteCommand(CommandTitle.settings, icon: "gearshape", key: "T") { openSettings() },
+            PaletteCommand(CommandTitle.settings, icon: "gearshape", key: "T") { perform(.settings) },
             PaletteCommand(CommandTitle.newMessage, icon: "square.and.pencil", key: "N") { perform(.newMessage) }
         ]
         if store.canPerform(.done) {
@@ -98,6 +98,10 @@ extension HypermailWindow {
     }
 
     private func canPerform(_ command: MailCommand) -> Bool {
+        guard !showSettings else { return false }
+        if command == .settings {
+            return palette == nil && snoozingThread == nil && !confirmDisconnect && discardRequest == nil
+        }
         guard store.isMailboxOpen else { return false }
         if command == .palette { return snoozingThread == nil && !confirmDisconnect }
         guard palette == nil, snoozingThread == nil, !confirmDisconnect, discardRequest == nil else { return false }
@@ -105,7 +109,7 @@ extension HypermailWindow {
         let draftCommands: Set<MailCommand> = [.newMessage, .reply, .replyAll, .send, .refresh]
         if isEditingDraft, !draftCommands.contains(command) { return false }
         switch command {
-        case .search, .goTo, .palette, .newMessage, .next, .previous, .inbox: return true
+        case .search, .goTo, .palette, .settings, .newMessage, .next, .previous, .inbox: return true
         case .done: return store.canPerform(.done)
         case .notDone: return store.canPerform(.notDone)
         case .toggleRead: return store.canPerform(.toggleUnread)
@@ -128,6 +132,9 @@ extension HypermailWindow {
         case .search: go(to: .search)
         case .goTo: openPalette(.destinations)
         case .palette: togglePalette()
+        case .settings:
+            focusBeforeSettings = focus
+            showSettings = true
         case .newMessage: newMessage()
         case .done: store.triage(.done)
         case .notDone: store.triage(.notDone)
@@ -184,7 +191,7 @@ extension HypermailWindow {
     }
 
     func handle(_ press: KeyPress) -> KeyPress.Result {
-        guard palette == nil, snoozingThread == nil, discardRequest == nil else { return .ignored }
+        guard palette == nil, snoozingThread == nil, discardRequest == nil, !showSettings else { return .ignored }
         let typingModifier: EventModifiers = [.command, .option, .control]
         guard focus == .content, press.modifiers.isDisjoint(with: typingModifier) else { return .ignored }
         if press.key == .escape {
@@ -229,7 +236,7 @@ extension HypermailWindow {
         switch key {
         case "/": perform(.search)
         case "g": perform(.goTo)
-        case "t": openSettings()
+        case "t": perform(.settings)
         case "o" where reading: perform(.next)
         case "p" where reading: perform(.previous)
         case "n" where !shift: perform(.newMessage)

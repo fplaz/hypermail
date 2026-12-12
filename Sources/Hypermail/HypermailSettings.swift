@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The Settings scene: keyboard shortcut reference and appearance options.
+/// The in-app Settings pane, shown as a sheet over the mailbox: keyboard shortcut reference and appearance options.
 struct HypermailSettings: View {
+    let close: () -> Void
     @Environment(\.colorScheme) private var scheme
     @AppStorage("appearance.colorScheme") private var colorScheme: MailColorScheme = .system
     @AppStorage("appearance.fontSize") private var fontSize: MailFontSize = .medium
@@ -33,7 +34,6 @@ struct HypermailSettings: View {
         .foregroundStyle(theme.text)
         .background(theme.canvas)
         .tint(theme.accent)
-        .navigationTitle(section.rawValue)
         .font(typography.bodyFont)
         .environment(\.mailTypography, typography)
         .preferredColorScheme(colorScheme.preferredScheme)
@@ -78,6 +78,8 @@ struct HypermailSettings: View {
                     .font(typography.font(size: 18, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
+                MailIconButton(label: "Close Settings", symbol: "xmark", action: close)
+                    .keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 22)
             .frame(height: 54)

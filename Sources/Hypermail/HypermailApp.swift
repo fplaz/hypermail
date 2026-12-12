@@ -25,10 +25,6 @@ struct HypermailApp: App {
         .windowResizability(.contentMinSize)
         .defaultSize(width: 1000, height: 700)
         .commands { HypermailCommands() }
-
-        Settings {
-            HypermailSettings()
-        }
     }
 }
 
@@ -38,6 +34,9 @@ private struct HypermailCommands: Commands {
     @FocusedValue(\.mailCommands) private var mail
 
     var body: some Commands {
+        CommandGroup(replacing: .appSettings) {
+            item("Settings…", .settings, key: ",")
+        }
         CommandGroup(replacing: .newItem) {
             item("New Message", .newMessage, key: "n")
         }

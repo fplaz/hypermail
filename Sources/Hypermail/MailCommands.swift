@@ -6,7 +6,7 @@ import HypermailCore
 
 /// Commands the main window can run, shared by the key handler, the command palette, and the menu bar.
 enum MailCommand: Hashable, CaseIterable {
-    case search, goTo, palette, newMessage
+    case search, goTo, palette, settings, newMessage
     case done, notDone, snooze, toggleRead, markUnreadAndReturn, star, undo
     case back, next, previous, expandAll, collapseAll
     case reply, replyAll, send
@@ -15,7 +15,8 @@ enum MailCommand: Hashable, CaseIterable {
 
     static var allCases: [MailCommand] {
         [
-            .search, .goTo, .palette, .newMessage, .done, .notDone, .snooze, .toggleRead, .markUnreadAndReturn,
+            .search, .goTo, .palette, .settings, .newMessage, .done, .notDone, .snooze, .toggleRead,
+            .markUnreadAndReturn,
             .star, .undo, .back, .next, .previous, .expandAll, .collapseAll, .reply, .replyAll,
             .send, .refresh, .disconnect, .exitSample
         ] + InboxSplit.allCases.map(MailCommand.inbox)

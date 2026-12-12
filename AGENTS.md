@@ -37,7 +37,7 @@ Run `swift build`, `swift test`, and the `xcodebuild` build before calling a cha
 ## SwiftUI and macOS
 
 - Hypermail uses one window with a custom layout and a command palette (⌘K), not a `NavigationSplitView` sidebar.
-- Settings lives in a `Settings` scene, opened with ⌘, from the app menu.
+- Settings is an in-app sheet over the mailbox window, not a separate `Settings` scene window. ⌘, and the app menu's "Settings…" item open that sheet, as does `T`.
 - Every command belongs in the menu bar with its shortcut shown, even if it also has a single-key shortcut or a palette entry. Use the native shortcut when one exists (⌘N, ⌘F, ⌘Z, ⌘,).
 - When you add or change a shortcut, update the menu bar, the command palette, and the shortcut list in Settings together.
 - Use `MailTheme` colors and `MailTypography` fonts (`typography.font(...)`). Don't hardcode colors or use `.font(.system(size:))`, which ignores the user's font size setting.
