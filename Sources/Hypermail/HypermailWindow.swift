@@ -51,6 +51,7 @@ struct HypermailWindow: View {
     var body: some View {
         ZStack {
             theme.canvas.ignoresSafeArea()
+            WindowTitleBarStrip()
             if store.isMailboxOpen {
                 workspace
             } else {
@@ -139,7 +140,6 @@ struct HypermailWindow: View {
             }
             statusBar
         }
-        .padding(.top, 24)
         .foregroundStyle(theme.text)
         .focusable()
         .focusEffectDisabled()
@@ -160,7 +160,8 @@ struct HypermailWindow: View {
             if store.navigation.threadID != nil || store.navigation.view == .search {
                 MailIconButton(label: "Back to list", symbol: "arrow.left", action: back)
             }
-            brand
+            // Clicks on the name fall through to the title bar area behind it.
+            brand.allowsHitTesting(false)
             Spacer()
             Button(action: togglePalette) {
                 HStack(spacing: 7) {
@@ -179,6 +180,8 @@ struct HypermailWindow: View {
         .padding(.horizontal, 30)
         .frame(height: 58)
         .background(alignment: .bottom) { Rectangle().fill(theme.line).frame(height: 1) }
+        .padding(.top, 24)
+        .background { WindowTitleBarArea() }
     }
 
     private var brand: some View {

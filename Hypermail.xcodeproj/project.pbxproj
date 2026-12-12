@@ -158,6 +158,14 @@
 			isa = PBXBuildFile;
 			fileRef = 6EDCCD5DD4816B60C6A37DE5 /* CachedMailbox.swift */;
 		};
+		1A2B3C4D5E6F708192A3B4C5 /* WindowTitleBar.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 7E1D0C2B9A8F6E5D4C3B2A10 /* WindowTitleBar.swift */;
+		};
+		5B4A39281706F5E4D3C2B1A0 /* TitleBarDoubleClickAction.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 3C9B8A7F6E5D4C3B2A190817 /* TitleBarDoubleClickAction.swift */;
+		};
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -407,6 +415,18 @@
 			path = CachedMailbox.swift;
 			sourceTree = "<group>";
 		};
+		7E1D0C2B9A8F6E5D4C3B2A10 /* WindowTitleBar.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = WindowTitleBar.swift;
+			sourceTree = "<group>";
+		};
+		3C9B8A7F6E5D4C3B2A190817 /* TitleBarDoubleClickAction.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = TitleBarDoubleClickAction.swift;
+			sourceTree = "<group>";
+		};
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -474,6 +494,7 @@
 				8836BDA453F292A610D4CB50 /* DraftStorages.swift */,
 				0657FCBAB176DB8F1F3B99F0 /* HypermailWindow+Drafts.swift */,
 				775E50CB68596CC8F40BD678 /* MailboxStore+Drafts.swift */,
+				7E1D0C2B9A8F6E5D4C3B2A10 /* WindowTitleBar.swift */,
 			);
 			path = Hypermail;
 			sourceTree = "<group>";
@@ -495,6 +516,7 @@
 				B8C16BF12945B3F23D059D3E /* GmailDraftStorage.swift */,
 				02BAAA90E702D459ABC817EC /* DraftSyncGuard.swift */,
 				6EDCCD5DD4816B60C6A37DE5 /* CachedMailbox.swift */,
+				3C9B8A7F6E5D4C3B2A190817 /* TitleBarDoubleClickAction.swift */,
 			);
 			path = HypermailCore;
 			sourceTree = "<group>";
@@ -598,6 +620,8 @@
 				8C3CF9384732A6CC3FF6A8A2 /* GmailDraftStorage.swift in Sources */,
 				A032A7037488E697A69E58C5 /* DraftSyncGuard.swift in Sources */,
 				B28747FBBCF4FD17C4E4756A /* CachedMailbox.swift in Sources */,
+				1A2B3C4D5E6F708192A3B4C5 /* WindowTitleBar.swift in Sources */,
+				5B4A39281706F5E4D3C2B1A0 /* TitleBarDoubleClickAction.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
