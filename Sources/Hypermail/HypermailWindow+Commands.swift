@@ -69,9 +69,7 @@ extension HypermailWindow {
                 PaletteCommand(CommandTitle.replyAll, icon: "arrowshape.turn.up.left.2", key: "A") {
                     perform(.replyAll)
                 })
-            items.append(PaletteCommand(CommandTitle.back, icon: "arrow.left", key: "Esc") { perform(.back) })
-            items.append(PaletteCommand(CommandTitle.next, icon: "arrow.down", key: "O") { perform(.next) })
-            items.append(PaletteCommand(CommandTitle.previous, icon: "arrow.up", key: "P") { perform(.previous) })
+            // Back, Next and Previous stay off the palette; Esc, O, P and the Go menu cover them.
         }
         if store.credentials != nil {
             items.append(PaletteCommand("Refresh Gmail", icon: "arrow.clockwise", key: "⇧⌘N") { perform(.refresh) })
@@ -187,12 +185,13 @@ extension HypermailWindow {
                 ZStack {
                     CommandPalette(
                         commands: palette == .destinations ? destinations : commands,
-                        kind: palette, dismiss: closePalette, focus: $focus
+                        kind: palette, availableHeight: windowSize.height - Self.paletteTop - 24,
+                        dismiss: closePalette, focus: $focus
                     )
                     .id(palette)
                 }
                 .frame(width: 490)
-                .padding(.top, 106)
+                .padding(.top, Self.paletteTop)
                 .transition(.mailModalPanel)
             }
             if showSettings {
@@ -205,6 +204,9 @@ extension HypermailWindow {
         .animation(.mailModal, value: palette)
         .animation(.mailModal, value: showSettings)
     }
+
+    /// Distance from the window's top edge to the command palette.
+    private static let paletteTop: CGFloat = 106
 
     func closeSettings() {
         showSettings = false

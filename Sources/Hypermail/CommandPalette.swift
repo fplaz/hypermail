@@ -58,6 +58,8 @@ struct MailMenuOption<Trailing: View>: View {
 struct CommandPalette: View {
     let commands: [PaletteCommand]
     let kind: HypermailWindow.Palette
+    /// Room below the palette's top edge. The commands list grows to show every command and only scrolls past this.
+    let availableHeight: CGFloat
     let dismiss: () -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.mailTypography) private var typography
@@ -99,10 +101,6 @@ struct CommandPalette: View {
                             dismiss()
                             return .handled
                         }
-                    Button(action: dismiss) { KeyCaps(label: "Esc") }
-                        .buttonStyle(.plain)
-                        .keyboardShortcut(.cancelAction)
-                        .accessibilityLabel("Close mailboxes")
                 }
                 .padding(15)
                 Rectangle().fill(theme.line).frame(height: 1)
@@ -176,11 +174,20 @@ struct CommandPalette: View {
                     }
                     .padding(6)
                 }
-                .frame(height: CGFloat(min(items.count, 9)) * (mailMenuOptionHeight + 1) + 11)
+                .frame(height: listHeight(rows: items.count))
                 .onChange(of: selected) { _, index in proxy.scrollTo(index) }
                 .onChange(of: query) { _, _ in proxy.scrollTo(0, anchor: .top) }
             }
         }
+    }
+
+    /// Commands show in full; mailboxes (which can include many labels) show 9 rows and scroll.
+    /// Either way, the list never runs past the window.
+    private func listHeight(rows: Int) -> CGFloat {
+        let shown = kind == .destinations ? min(rows, 9) : rows
+        let content = CGFloat(shown) * (mailMenuOptionHeight + 1) + 11
+        let header: CGFloat = kind == .destinations ? 52 : 0
+        return max(mailMenuOptionHeight * 3, min(content, availableHeight - header))
     }
 
     private func step(_ offset: Int) {
