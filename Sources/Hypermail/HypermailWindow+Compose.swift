@@ -7,7 +7,7 @@ import HypermailCore
 /// The New Message pane, inline replies, sending, and confirming before a draft is closed or thrown away.
 extension HypermailWindow {
     enum DiscardRequest: Hashable {
-        /// Closing a pane with content: save it as a draft, discard it, or keep editing.
+        /// Esc on a pane with content: save it as a draft, discard it, or keep editing.
         case closeMessage
         /// The pane's trash button.
         case message
@@ -84,11 +84,12 @@ extension HypermailWindow {
                 message: compose.binding(for: draft), saveStatus: compose.drafts.statuses[draft.key],
                 available: available, focus: $focus, requestFocus: { pendingFocus = $0 },
                 minimize: minimizeMessage, restore: restoreMessage, toggleExpanded: compose.toggleExpanded,
-                close: closeMessage, discard: discardMessageRequest, send: { send(.message) }
+                close: closeMessageKeepingDraft, escape: closeMessage, discard: discardMessageRequest,
+                send: { send(.message) }
             )
-            .padding(.leading, ComposePane.margin)
+            .padding(.trailing, ComposePane.margin)
             .padding(.bottom, 37 + ComposePane.margin - 4)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             .accessibilityHidden(palette != nil || showSettings)
         }
     }
@@ -135,7 +136,24 @@ extension HypermailWindow {
         pendingFocus = .compose(compose.message?.startField ?? .to)
     }
 
-    /// The pane's X and Esc: an empty draft just closes, and one with content asks whether to save it.
+    /// The pane's X: closes the pane and keeps the draft, saving it now, with no question. An empty message closes
+    /// without one (deleting a saved copy the user emptied).
+    func closeMessageKeepingDraft() {
+        guard discardRequest == nil, let message = compose.message, !message.isSending else { return }
+        if message.isEmpty {
+            compose.closeEmptyMessage()
+        } else {
+            compose.saveAndCloseMessage()
+        }
+        // A click on X can leave focus on nothing rather than on a compose field; either way the keyboard goes back
+        // to the mailbox, or it stays dead until the window is clicked.
+        switch focus {
+        case .compose?, nil: focusMailbox()
+        default: break
+        }
+    }
+
+    /// Esc in the pane: an empty draft just closes, and one with content asks whether to save it.
     func closeMessage() {
         guard discardRequest == nil, let message = compose.message, !message.isSending else { return }
         if message.isEmpty {

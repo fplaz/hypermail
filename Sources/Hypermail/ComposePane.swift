@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The floating New Message pane, anchored to the bottom-left corner of the window.
+/// The floating New Message pane, anchored to the bottom-right corner of the window.
 struct ComposePane: View {
     @Binding var message: ComposeStore.Message
     let saveStatus: DraftSaveStatus?
@@ -11,8 +11,10 @@ struct ComposePane: View {
     let minimize: () -> Void
     let restore: () -> Void
     let toggleExpanded: () -> Void
-    /// Closes the pane: an empty draft just closes, and one with content asks whether to save it.
+    /// The X button: closes the pane and keeps the draft. An empty message closes without one.
     let close: () -> Void
+    /// Esc: an empty draft just closes, and one with content asks whether to save it.
+    let escape: () -> Void
     let discard: () -> Void
     let send: () -> Void
     @Environment(\.colorScheme) private var scheme
@@ -20,14 +22,17 @@ struct ComposePane: View {
 
     static let margin: CGFloat = 16
     private static let titleHeight: CGFloat = 36
+    /// Normal mode's size when the window has room for it.
+    private static let normalSize = CGSize(width: 572, height: 494)
 
     private var size: CGSize {
         let width = max(260, available.width - 2 * Self.margin)
         let height = max(Self.titleHeight, available.height - Self.margin)
         switch message.mode {
         case .minimized: return CGSize(width: min(300, width), height: Self.titleHeight)
-        case .normal: return CGSize(width: min(440, width), height: min(380, height))
-        case .expanded: return CGSize(width: min(1080, width), height: max(min(380, height), height))
+        case .normal:
+            return CGSize(width: min(Self.normalSize.width, width), height: min(Self.normalSize.height, height))
+        case .expanded: return CGSize(width: min(1080, width), height: height)
         }
     }
 
@@ -47,9 +52,9 @@ struct ComposePane: View {
         .overlay { shape.strokeBorder(theme.line).allowsHitTesting(false) }
         .shadow(color: .black.opacity(scheme == .dark ? 0.5 : 0.18), radius: 20, y: 8)
         .onKeyPress(.escape, phases: .down) { _ in
-            // Esc closes, like the X button: an empty draft just closes, one with content asks to save it.
+            // Esc closes: an empty draft just closes, one with content asks whether to save it.
             guard message.mode != .minimized else { return .ignored }
-            close()
+            escape()
             return .handled
         }
         .animation(.snappy(duration: 0.18), value: message.mode)
@@ -83,7 +88,7 @@ struct ComposePane: View {
                 symbol: message.mode == .expanded
                     ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                 action: toggleExpanded)
-            ComposeIconButton(label: "Close message", symbol: "xmark", action: close)
+            ComposeIconButton(label: "Close (saves draft)", symbol: "xmark", action: close)
                 .disabled(message.isSending)
         }
         .padding(.leading, 14)
