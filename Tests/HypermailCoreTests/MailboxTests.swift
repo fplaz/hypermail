@@ -197,4 +197,24 @@ struct MailboxTests {
         MailMessage(
             id: id, labels: labels, sender: "Example", subject: "Subject", date: Date(timeIntervalSince1970: 10))
     }
+
+    @Test("Threads cached before reply headers were synced still decode")
+    func oldCacheFormatDecodes() throws {
+        let json = """
+            [{"id":"t","gmailHistoryID":"7","messages":[{"id":"m","labels":["INBOX","UNREAD"],
+              "sender":"Alice <alice@example.com>","recipient":"me@example.com","subject":"Hi",
+              "date":721692800,"snippet":"Hello"}]}]
+            """
+        let threads = try JSONDecoder().decode([MailThread].self, from: Data(json.utf8))
+        let message = try #require(threads.first?.messages.first)
+        #expect(message.sender == "Alice <alice@example.com>")
+        #expect(message.isUnread)
+        #expect(message.cc == nil)
+        #expect(message.replyTo == nil)
+        #expect(message.messageID == nil)
+        #expect(message.references == nil)
+
+        let reencoded = try JSONDecoder().decode([MailThread].self, from: JSONEncoder().encode(threads))
+        #expect(reencoded == threads)
+    }
 }

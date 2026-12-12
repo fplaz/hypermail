@@ -71,6 +71,10 @@ final class MailboxStore {
     }
 
     var visibleThreads: [MailThread] { list(navigation.view) }
+    func thread(_ id: String) -> MailThread? { threads[id] }
+    /// The Gmail client for sending mail, or nil in the sample mailbox and while signed out.
+    var gmail: GmailAPI? { needsReconnect ? nil : api }
+    var ownAddress: String? { credentials?.email ?? (isDemo ? SampleMailbox.ownAddress : nil) }
     var canUndo: Bool { undoTitle != nil && !isApplying }
 
     func count(in split: InboxSplit) -> Int {
@@ -224,7 +228,10 @@ final class MailboxStore {
                         """)
                     threads = Dictionary(uniqueKeysWithValues: saved.threads.map { ($0.id, $0) })
                     bodies = saved.bodies
-                    historyID = saved.historyID
+                    // Caches from before reply headers were synced have no Message-IDs. Dropping the
+                    // checkpoint runs one full sync, which refetches them so replies thread correctly.
+                    let hasReplyHeaders = saved.threads.contains { $0.messages.contains { $0.messageID != nil } }
+                    historyID = hasReplyHeaders ? saved.historyID : nil
                     inboxNextPage = saved.nextInboxPage
                     lastSync = saved.lastSync
                     selectNearest(previous: [])
@@ -566,6 +573,14 @@ final class MailboxStore {
     }
 
     func dismissNotice() { notice = nil }
+    func post(_ message: String) { notice = message }
+
+    /// Shows a reply sent from the sample mailbox in its conversation.
+    func appendSampleMessage(_ message: MailMessage, body: String, to threadID: String) {
+        guard isDemo, threads[threadID] != nil else { return }
+        threads[threadID]?.messages.append(message)
+        bodies[message.id] = body
+    }
 
     private func apply(_ operation: Operation, isUndo: Bool) {
         let account = generation

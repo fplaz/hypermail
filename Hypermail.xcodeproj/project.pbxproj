@@ -74,6 +74,42 @@
 			isa = PBXBuildFile;
 			fileRef = D0B287AE7E12C5ABBE9A0168 /* ReplyDraft.swift */;
 		};
+		A0CB3D10E969FE6013441EF4 /* ComposeFields.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 7C5FF31306705A17DE516CC0 /* ComposeFields.swift */;
+		};
+		267505E022B5CB1B4D5CF3F7 /* ComposePane.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 5E74138F6E2516037F261969 /* ComposePane.swift */;
+		};
+		235A6E6B727237728FCE361F /* ComposeStore.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 581F59AC5B185D9853BCD098 /* ComposeStore.swift */;
+		};
+		D188D08271FCB54F96C28223 /* HypermailWindow+Compose.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 8B3BC74F8BD3A8BAC690850F /* HypermailWindow+Compose.swift */;
+		};
+		77E966B772CAB95FCED23352 /* InlineReply.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 5765B3717523D5232A13806E /* InlineReply.swift */;
+		};
+		1C26BCA691E41D46D6BBD2D2 /* ThreadReader.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = B3114034DD0294686A2EF440 /* ThreadReader.swift */;
+		};
+		2CD66632FB76C6C161167ACF /* MailAddress.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 4EE6181940D2D5DD07AB496F /* MailAddress.swift */;
+		};
+		03E1444478CDBF84DD431806 /* MailText.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = D4DBFF764E9CFF3EE229A395 /* MailText.swift */;
+		};
+		B9AEDAE9D2FDC3672D493E0F /* OutgoingMessage.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = BCD81B166433EB2BFF1BC00C /* OutgoingMessage.swift */;
+		};
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -197,6 +233,60 @@
 			path = Hypermail.app;
 			sourceTree = BUILT_PRODUCTS_DIR;
 		};
+		7C5FF31306705A17DE516CC0 /* ComposeFields.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ComposeFields.swift;
+			sourceTree = "<group>";
+		};
+		5E74138F6E2516037F261969 /* ComposePane.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ComposePane.swift;
+			sourceTree = "<group>";
+		};
+		581F59AC5B185D9853BCD098 /* ComposeStore.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ComposeStore.swift;
+			sourceTree = "<group>";
+		};
+		8B3BC74F8BD3A8BAC690850F /* HypermailWindow+Compose.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = "HypermailWindow+Compose.swift";
+			sourceTree = "<group>";
+		};
+		5765B3717523D5232A13806E /* InlineReply.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = InlineReply.swift;
+			sourceTree = "<group>";
+		};
+		B3114034DD0294686A2EF440 /* ThreadReader.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ThreadReader.swift;
+			sourceTree = "<group>";
+		};
+		4EE6181940D2D5DD07AB496F /* MailAddress.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MailAddress.swift;
+			sourceTree = "<group>";
+		};
+		D4DBFF764E9CFF3EE229A395 /* MailText.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MailText.swift;
+			sourceTree = "<group>";
+		};
+		BCD81B166433EB2BFF1BC00C /* OutgoingMessage.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = OutgoingMessage.swift;
+			sourceTree = "<group>";
+		};
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -253,6 +343,12 @@
 				471908B714D25C05B23C9044 /* SampleMailbox.swift */,
 				198C948D38D3266CB8CFDB88 /* SnoozeDialog.swift */,
 				57FB605A47EFBF113D78C9B2 /* ThreadViews.swift */,
+				7C5FF31306705A17DE516CC0 /* ComposeFields.swift */,
+				5E74138F6E2516037F261969 /* ComposePane.swift */,
+				581F59AC5B185D9853BCD098 /* ComposeStore.swift */,
+				8B3BC74F8BD3A8BAC690850F /* HypermailWindow+Compose.swift */,
+				5765B3717523D5232A13806E /* InlineReply.swift */,
+				B3114034DD0294686A2EF440 /* ThreadReader.swift */,
 			);
 			path = Hypermail;
 			sourceTree = "<group>";
@@ -264,6 +360,9 @@
 				6D7A0C09E289E6D47723E816 /* GoogleOAuth.swift */,
 				5817017FD841786069ADE8E6 /* Mailbox.swift */,
 				D0B287AE7E12C5ABBE9A0168 /* ReplyDraft.swift */,
+				4EE6181940D2D5DD07AB496F /* MailAddress.swift */,
+				D4DBFF764E9CFF3EE229A395 /* MailText.swift */,
+				BCD81B166433EB2BFF1BC00C /* OutgoingMessage.swift */,
 			);
 			path = HypermailCore;
 			sourceTree = "<group>";
@@ -346,6 +445,15 @@
 				C77DB9BD67CEC05DAF12E598 /* GoogleOAuth.swift in Sources */,
 				612051F8105438D270999321 /* Mailbox.swift in Sources */,
 				F8F79F98590C80371FB39CF8 /* ReplyDraft.swift in Sources */,
+				A0CB3D10E969FE6013441EF4 /* ComposeFields.swift in Sources */,
+				267505E022B5CB1B4D5CF3F7 /* ComposePane.swift in Sources */,
+				235A6E6B727237728FCE361F /* ComposeStore.swift in Sources */,
+				D188D08271FCB54F96C28223 /* HypermailWindow+Compose.swift in Sources */,
+				77E966B772CAB95FCED23352 /* InlineReply.swift in Sources */,
+				1C26BCA691E41D46D6BBD2D2 /* ThreadReader.swift in Sources */,
+				2CD66632FB76C6C161167ACF /* MailAddress.swift in Sources */,
+				03E1444478CDBF84DD431806 /* MailText.swift in Sources */,
+				B9AEDAE9D2FDC3672D493E0F /* OutgoingMessage.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

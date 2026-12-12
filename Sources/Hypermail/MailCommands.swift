@@ -9,7 +9,7 @@ enum MailCommand: Hashable, CaseIterable {
     case search, goTo, palette, newMessage
     case done, notDone, snooze, toggleRead, markUnreadAndReturn, star, undo
     case back, next, previous, expandAll, collapseAll
-    case reply, replyAll
+    case reply, replyAll, send
     case refresh, disconnect, exitSample
     case inbox(InboxSplit)
 
@@ -17,7 +17,7 @@ enum MailCommand: Hashable, CaseIterable {
         [
             .search, .goTo, .palette, .newMessage, .done, .notDone, .snooze, .toggleRead, .markUnreadAndReturn,
             .star, .undo, .back, .next, .previous, .expandAll, .collapseAll, .reply, .replyAll,
-            .refresh, .disconnect, .exitSample
+            .send, .refresh, .disconnect, .exitSample
         ] + InboxSplit.allCases.map(MailCommand.inbox)
     }
 }
@@ -61,4 +61,7 @@ enum CommandTitle {
     static let previous = "Previous Conversation"
     static let reply = "Reply"
     static let replyAll = "Reply All"
+    static let send = "Send"
+    static let minimizeMessage = "Minimize new message"
+    static let cancelReply = "Cancel reply"
 }

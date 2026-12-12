@@ -106,7 +106,6 @@ struct HypermailSettings: View {
                 shortcut(CommandTitle.search, "/", "⌘F")
                 shortcut(CommandTitle.goTo, "G", "⇧⌘G")
                 shortcut(CommandTitle.settings, "T", "⌘,")
-                shortcut(CommandTitle.newMessage, "N", "⌘N")
                 shortcut(CommandTitle.snooze, "H", "⇧⌘H")
                 shortcut(CommandTitle.readStatus, "U", "⇧⌘U")
                 shortcut(CommandTitle.star, "S", "⇧⌘L")
@@ -121,9 +120,15 @@ struct HypermailSettings: View {
                 shortcut("Next conversation", "O", "⌥⌘↓")
                 shortcut("Previous conversation", "P", "⌥⌘↑")
                 shortcut("Mark unread and return to inbox", "U")
-                shortcut("Reply", "R", "⌘R")
-                shortcut("Reply all", "A", "⇧⌘R")
+                shortcut(CommandTitle.reply, "R", "⌘R")
+                shortcut(CommandTitle.replyAll, "A", "⇧⌘R")
                 shortcut("Back to list", "Esc", "⌘[")
+            }
+            shortcutSection("Writing") {
+                shortcut(CommandTitle.newMessage, "N", "⌘N")
+                shortcut(CommandTitle.send, "⌘↩")
+                shortcut(CommandTitle.minimizeMessage, "Esc")
+                shortcut(CommandTitle.cancelReply, "Esc")
             }
             shortcutSection("From a list view") {
                 shortcut("Navigate conversations", "↑  /  ↓")

@@ -16,6 +16,7 @@ extension Logger {
     static let sync = Logger(subsystem: appLogSubsystem, category: "sync")
     static let cache = Logger(subsystem: appLogSubsystem, category: "cache")
     static let keychain = Logger(subsystem: appLogSubsystem, category: "keychain")
+    static let compose = Logger(subsystem: appLogSubsystem, category: "compose")
 }
 
 extension GoogleClient {

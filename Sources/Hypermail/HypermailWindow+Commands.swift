@@ -26,7 +26,11 @@ extension HypermailWindow {
 
     var commands: [PaletteCommand] {
         let reading = store.currentThread != nil
-        var items = [
+        var items: [PaletteCommand] = []
+        if sendTarget.map({ !compose.isSending($0) }) == true {
+            items.append(PaletteCommand(CommandTitle.send, icon: "paperplane", key: "⌘↩") { perform(.send) })
+        }
+        items += [
             PaletteCommand(CommandTitle.search, icon: "magnifyingglass", key: "/") { perform(.search) },
             PaletteCommand(CommandTitle.goTo, icon: "arrow.turn.down.right", key: "G") { perform(.goTo) },
             PaletteCommand(CommandTitle.settings, icon: "gearshape", key: "T") { openSettings() },
@@ -88,7 +92,7 @@ extension HypermailWindow {
     }
 
     /// The message a reply answers: the active message in the open conversation, or its latest one.
-    private var replyMessage: MailMessage? {
+    var replyMessage: MailMessage? {
         guard let thread = store.currentThread else { return nil }
         return thread.messages.first { $0.id == activeMessage } ?? thread.latest
     }
@@ -96,7 +100,10 @@ extension HypermailWindow {
     private func canPerform(_ command: MailCommand) -> Bool {
         guard store.isMailboxOpen else { return false }
         if command == .palette { return snoozingThread == nil && !confirmDisconnect }
-        guard palette == nil, snoozingThread == nil, !confirmDisconnect, !showComposeError else { return false }
+        guard palette == nil, snoozingThread == nil, !confirmDisconnect, discardRequest == nil else { return false }
+        // While typing a draft, only commands about drafts run. The rest would act on mail behind it.
+        let draftCommands: Set<MailCommand> = [.newMessage, .reply, .replyAll, .send, .refresh]
+        if isEditingDraft, !draftCommands.contains(command) { return false }
         switch command {
         case .search, .goTo, .palette, .newMessage, .next, .previous, .inbox: return true
         case .done: return store.canPerform(.done)
@@ -109,6 +116,7 @@ extension HypermailWindow {
         case .back: return store.navigation.threadID != nil || store.navigation.view == .search
         case .expandAll, .collapseAll: return store.currentThread != nil
         case .reply, .replyAll: return replyMessage != nil
+        case .send: return sendTarget.map { !compose.isSending($0) } ?? false
         case .refresh: return store.credentials != nil && !store.isSyncing
         case .disconnect: return store.credentials != nil && !store.isConnecting && !store.isApplying
         case .exitSample: return store.credentials == nil && store.isDemo && !store.isSamplePreview
@@ -120,7 +128,7 @@ extension HypermailWindow {
         case .search: go(to: .search)
         case .goTo: openPalette(.destinations)
         case .palette: togglePalette()
-        case .newMessage: compose(URL(string: "mailto:"))
+        case .newMessage: newMessage()
         case .done: store.triage(.done)
         case .notDone: store.triage(.notDone)
         case .toggleRead: store.triage(.toggleUnread)
@@ -134,6 +142,7 @@ extension HypermailWindow {
         case .expandAll: expandedMessages = Set(store.currentThread?.messages.map(\.id) ?? [])
         case .collapseAll: expandedMessages.removeAll()
         case .reply, .replyAll: reply(all: command == .replyAll)
+        case .send: if let target = sendTarget { send(target) }
         case .refresh: Task { await store.refresh() }
         case .disconnect: confirmDisconnect = true
         case .exitSample: store.closeDemo()
@@ -174,24 +183,8 @@ extension HypermailWindow {
         focus = focusBeforePalette ?? .content
     }
 
-    private func reply(all: Bool) {
-        guard let thread = store.currentThread, let message = replyMessage else { return }
-        let draft = ReplyDraft(replyingTo: message, in: thread, all: all, ownAddress: store.credentials?.email)
-        compose(draft.url)
-    }
-
-    private func compose(_ url: URL?) {
-        guard let url else {
-            showComposeError = true
-            return
-        }
-        openURL(url) { accepted in
-            if !accepted { showComposeError = true }
-        }
-    }
-
     func handle(_ press: KeyPress) -> KeyPress.Result {
-        guard palette == nil, snoozingThread == nil else { return .ignored }
+        guard palette == nil, snoozingThread == nil, discardRequest == nil else { return .ignored }
         let typingModifier: EventModifiers = [.command, .option, .control]
         guard focus == .content, press.modifiers.isDisjoint(with: typingModifier) else { return .ignored }
         if press.key == .escape {

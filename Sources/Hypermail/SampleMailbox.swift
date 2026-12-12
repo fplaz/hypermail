@@ -65,6 +65,19 @@ enum SampleMailbox {
             inbox: false, important: true, unread: false)
     ]
 
+    /// The sample account's own address, so replies and Reply All leave it out as they do for a real account.
+    static let ownAddress = "sam@example.com"
+    private static let owner = "Sam <sam@example.com>"
+
+    /// A message the sample account "sent", shown locally because there's no Gmail account to sync it from.
+    static func sentMessage(to: [String], cc: [String], subject: String, body: String) -> MailMessage {
+        let snippet = body.split(whereSeparator: \.isNewline).prefix(3).joined(separator: " ")
+        return MailMessage(
+            id: "sample-sent-\(UUID().uuidString)", labels: ["SENT"], sender: owner,
+            recipient: to.joined(separator: ", "), subject: subject, date: Date(),
+            snippet: String(snippet.prefix(160)), cc: cc.isEmpty ? nil : cc.joined(separator: ", "))
+    }
+
     private static let now = Date()
     private static let followUp = "Thursday morning works for me. I’ll confirm which room we can use."
 

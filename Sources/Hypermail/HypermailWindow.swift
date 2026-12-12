@@ -6,8 +6,8 @@ import HypermailCore
 
 struct HypermailWindow: View {
     let store: MailboxStore
+    let compose: ComposeStore
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.openURL) var openURL
     @Environment(\.openSettings) var openSettings
     @AppStorage("appearance.colorScheme") private var colorScheme: MailColorScheme = .system
     @AppStorage("appearance.fontSize") private var fontSize: MailFontSize = .medium
@@ -16,14 +16,20 @@ struct HypermailWindow: View {
     @State var palette: Palette?
     @State var focusBeforePalette: Focus?
     @State var confirmDisconnect = false
-    @State var showComposeError = false
+    @State var discardRequest: DiscardRequest?
+    @State var pendingFocus: Focus?
+    @State var windowSize = CGSize.zero
     @State var snoozingThread: MailThread?
     @State var activeMessage: String?
     @State var replyScrollRequest = 0
     @State var expandedMessages = Set<String>()
     @State var searchOrigin: (view: MailboxView, threadID: String?) = (.inbox(.important), nil)
 
-    enum Focus: Hashable { case content, search, palette }
+    enum Focus: Hashable {
+        case content, search, palette
+        case compose(EditorField)
+        case reply(EditorField)
+    }
     enum Palette: Hashable { case commands, destinations }
 
     private struct BrowseRequest: Hashable {
@@ -43,31 +49,51 @@ struct HypermailWindow: View {
             } else {
                 welcome
             }
+            if store.isMailboxOpen, compose.message != nil {
+                composeOverlay
+            }
             if let palette, store.isMailboxOpen {
                 paletteOverlay(palette)
             }
+        }
+        .onGeometryChange(for: CGSize.self) {
+            $0.size
+        } action: {
+            windowSize = $0
         }
         .tint(theme.accent)
         .task { await store.start() }
         .task { await store.poll() }
         .onChange(of: store.isMailboxOpen) { _, open in
-            if open { focus = .content } else { palette = nil }
+            if open {
+                focus = .content
+            } else {
+                palette = nil
+                compose.reset()
+            }
         }
-        .onChange(of: store.navigation.threadID) { _, _ in
+        .onChange(of: store.navigation.threadID) { _, id in
             let initial = store.currentThread?.initialMessageID
             activeMessage = initial
             expandedMessages = initial.map { [$0] } ?? []
             replyScrollRequest += 1
+            compose.threadChanged(to: id)
+            if case .reply = focus { focus = .content }
         }
+        .task(id: pendingFocus) { await applyPendingFocus() }
         .confirmationDialog("Disconnect Gmail?", isPresented: $confirmDisconnect, titleVisibility: .visible) {
             Button("Disconnect", role: .destructive) { Task { await store.disconnect() } }
         } message: {
             Text("Hypermail will remove its local mail cache and your account tokens from this Mac.")
         }
-        .alert("Couldn’t open a new message", isPresented: $showComposeError) {
-            Button("OK", role: .cancel) { focus = .content }
-        } message: {
-            Text("Check your Mac’s default email app and try again.")
+        .confirmationDialog(
+            discardRequest?.title ?? "", isPresented: isConfirmingDiscard, titleVisibility: .visible,
+            presenting: discardRequest
+        ) { request in
+            Button(request.confirmTitle, role: .destructive) { discard(request) }
+            Button("Keep Editing", role: .cancel) { keepEditing(request) }
+        } message: { request in
+            Text(request.detail)
         }
         .sheet(item: $snoozingThread, onDismiss: { focus = .content }) { thread in
             SnoozeDialog(subject: thread.subject) { date in
@@ -86,8 +112,9 @@ struct HypermailWindow: View {
             toolbar
             if let thread = store.currentThread {
                 ThreadReader(
-                    store: store, thread: thread, activeMessage: activeMessage, expanded: expandedMessages,
-                    scrollRequest: replyScrollRequest, toggleMessage: toggleMessage
+                    store: store, compose: compose, thread: thread, activeMessage: activeMessage,
+                    expanded: expandedMessages, scrollRequest: replyScrollRequest, focus: $focus,
+                    toggleMessage: toggleMessage, sendReply: { send(.reply) }, cancelReply: cancelReply
                 )
                 .id(thread.id)
             } else {

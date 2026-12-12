@@ -227,6 +227,61 @@ struct GoogleTests {
         #expect(delta.missingIDs == ["gone"])
     }
 
+    @Test("Send posts the raw message and thread ID to messages/send")
+    func sendPostsRawMessageAndThreadID() async throws {
+        let transport = HTTPTransport { request in
+            #expect(request.httpMethod == "POST")
+            #expect(request.url?.absoluteString == "https://gmail.googleapis.com/gmail/v1/users/me/messages/send")
+            #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
+            #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer fake-token")
+            let data = try #require(request.httpBody)
+            let body = try #require(JSONSerialization.jsonObject(with: data) as? [String: String])
+            if body["raw"] == "cmF3" {
+                #expect(body == ["raw": "cmF3", "threadId": "conversation"])
+                return try Self.response(request, json: #"{"id":"sent","threadId":"conversation","labelIds":["SENT"]}"#)
+            }
+            #expect(body == ["raw": "bmV3"])
+            return try Self.response(request, json: #"{"id":"fresh","threadId":"fresh-thread"}"#)
+        }
+        let api = GmailAPI(transport: transport) { "fake-token" }
+        let reply = try await api.send(raw: "cmF3", threadID: "conversation")
+        #expect(reply.id == "sent")
+        #expect(reply.threadId == "conversation")
+        let message = try await api.send(raw: "bmV3")
+        #expect(message.id == "fresh")
+    }
+
+    @Test("Metadata sync requests and keeps the reply headers")
+    func metadataKeepsReplyHeaders() async throws {
+        let transport = HTTPTransport { request in
+            if request.url?.lastPathComponent == "threads" {
+                return try Self.response(request, json: #"{"threads":[{"id":"conversation"}]}"#)
+            }
+            let url = try #require(request.url)
+            let items = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+            let headers = items.filter { $0.name == "metadataHeaders" }.compactMap(\.value)
+            #expect(
+                Set(headers).isSuperset(of: ["From", "To", "Cc", "Subject", "Reply-To", "Message-ID", "References"]))
+            return try Self.response(
+                request,
+                json: """
+                    {"id":"conversation","messages":[{"id":"m","labelIds":["INBOX"],"internalDate":"100","payload":{"headers":[
+                        {"name":"From","value":"Alice <alice@example.com>"},
+                        {"name":"Cc","value":"bob@example.com"},
+                        {"name":"Reply-To","value":"list@example.com"},
+                        {"name":"Message-Id","value":"<two@example.com>"},
+                        {"name":"References","value":"<one@example.com>"}
+                    ]}}]}
+                    """)
+        }
+        let page = try await GmailAPI(transport: transport) { "fake-token" }.page(label: "INBOX")
+        let message = try #require(page.threads.first?.messages.first)
+        #expect(message.cc == "bob@example.com")
+        #expect(message.replyTo == "list@example.com")
+        #expect(message.messageID == "<two@example.com>")
+        #expect(message.references == "<one@example.com>")
+    }
+
     private static let metadata = """
         {"id":"conversation","messages":[
             {"id":"archived","labelIds":["IMPORTANT"],"internalDate":"100","payload":{"headers":[{"name":"Subject","value":"Split labels"}]}},

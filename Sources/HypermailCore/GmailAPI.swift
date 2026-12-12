@@ -91,6 +91,11 @@ public struct GmailPage: Sendable {
     public let nextPage: String?
 }
 
+public struct GmailSentMessage: Decodable, Sendable {
+    public let id: String
+    public let threadId: String?
+}
+
 public struct GmailDelta: Sendable {
     public let threads: [MailThread]
     public let missingIDs: Set<String>
@@ -188,6 +193,16 @@ public struct GmailAPI: Sendable {
         }
     }
 
+    /// Sends an RFC 5322 message, base64url-encoded in `raw`. Pass the thread ID to keep a reply in its Gmail thread.
+    public func send(raw: String, threadID: String? = nil) async throws -> GmailSentMessage {
+        struct Body: Encodable {
+            let raw: String
+            let threadId: String?
+        }
+        let body = try JSONEncoder().encode(Body(raw: raw, threadId: threadID))
+        return try await decode(GmailSentMessage.self, path: ["messages", "send"], body: body)
+    }
+
     private func changedThreadIDs(since historyID: String) async throws -> (threads: Set<String>, history: String) {
         struct MessageRef: Decodable { let threadId: String? }
         struct Change: Decodable { let message: MessageRef }
@@ -227,6 +242,11 @@ public struct GmailAPI: Sendable {
         return (threads, latest)
     }
 
+    /// Headers the mailbox needs to list messages and to address and thread replies.
+    private static let metadataHeaders = [
+        "From", "To", "Cc", "Subject", "Reply-To", "Message-ID", "Message-Id", "References"
+    ]
+
     private func metadata(for ids: [String]) async throws -> [(id: String, thread: MailThread?)] {
         var results: [(String, MailThread?)] = []
         for start in stride(from: 0, to: ids.count, by: 6) {
@@ -234,7 +254,7 @@ public struct GmailAPI: Sendable {
             let groupResults = try await withThrowingTaskGroup(of: (String, MailThread?).self) { group in
                 for id in ids[start..<end] {
                     group.addTask {
-                        let headers = ["From", "To", "Subject"].map { URLQueryItem(name: "metadataHeaders", value: $0) }
+                        let headers = Self.metadataHeaders.map { URLQueryItem(name: "metadataHeaders", value: $0) }
                         let query = [URLQueryItem(name: "format", value: "metadata")] + headers
                         do {
                             let response = try await decode(
@@ -253,9 +273,9 @@ public struct GmailAPI: Sendable {
     }
 
     private func decode<Response: Decodable>(
-        _ type: Response.Type, path: [String], query: [URLQueryItem] = []
+        _ type: Response.Type, path: [String], query: [URLQueryItem] = [], body: Data? = nil
     ) async throws -> Response {
-        let bytes = try await request(path: path, query: query)
+        let bytes = try await request(path: path, query: query, body: body)
         do {
             return try JSONDecoder().decode(type, from: bytes)
         } catch {
@@ -320,7 +340,9 @@ private struct GmailThreadResponse: Decodable {
                     recipient: $0.payload?.header("To") ?? "",
                     subject: $0.payload?.header("Subject") ?? "",
                     date: Date(timeIntervalSince1970: (Double($0.internalDate ?? "") ?? 0) / 1000),
-                    snippet: MailText.decodeEntities($0.snippet ?? "")
+                    snippet: MailText.decodeEntities($0.snippet ?? ""),
+                    cc: $0.payload?.header("Cc"), replyTo: $0.payload?.header("Reply-To"),
+                    messageID: $0.payload?.header("Message-ID"), references: $0.payload?.header("References")
                 )
             }, gmailHistoryID: historyId)
     }
@@ -362,61 +384,5 @@ private struct GmailPart: Decodable {
             return [self]
         }
         return (parts ?? []).flatMap(\.readableParts)
-    }
-}
-
-public enum MailText {
-    public static func decodeBody(_ value: String, contentType: String? = nil) -> String? {
-        guard let data = Base64URL.decode(value) else { return nil }
-
-        let charset = contentType?.split(separator: ";").dropFirst().first { parameter in
-            parameter.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("charset=")
-        }?.split(separator: "=", maxSplits: 1).last?
-        .trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\"'")))
-        .lowercased()
-        switch charset {
-        case "iso-8859-1", "latin1": return String(data: data, encoding: .isoLatin1)
-        case "windows-1252": return String(data: data, encoding: .windowsCP1252)
-        case "utf-16": return String(data: data, encoding: .utf16)
-        default: return String(decoding: data, as: UTF8.self)
-        }
-    }
-
-    public static func plainText(fromHTML value: String) -> String {
-        let withoutNonContent = value.replacingOccurrences(
-            of: "(?is)<!--.*?-->|<(script|style|head|noscript|template)\\b[^>]*>.*?</\\1\\s*>",
-            with: "", options: .regularExpression
-        )
-        let withLines = withoutNonContent.replacingOccurrences(
-            of: "(?i)<br\\b[^>]*>|</(?:p|div|li|h[1-6]|tr|blockquote)\\s*>",
-            with: "\n", options: .regularExpression
-        )
-        let withoutTags = withLines.replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression)
-        return decodeEntities(withoutTags)
-            .replacingOccurrences(of: "[\\t ]{2,}", with: " ", options: .regularExpression)
-            .replacingOccurrences(of: "\\n[\\t \\n]*\\n", with: "\n\n", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    public static func decodeEntities(_ value: String) -> String {
-        let named = [
-            "amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": " ",
-            "ndash": "–", "mdash": "—", "hellip": "…", "lsquo": "‘", "rsquo": "’",
-            "ldquo": "“", "rdquo": "”"
-        ]
-        // Unicode-scalar semantics match NSRegularExpression, so a combining mark after `;` can't hide an entity.
-        let pattern = #/&(#(?:[xX][0-9a-fA-F]+|[0-9]+)|[A-Za-z]+);/#.matchingSemantics(.unicodeScalar)
-        return value.replacing(pattern) { match in
-            let name = String(match.output.1)
-            var replacement = named[name]
-            if name.hasPrefix("#") {
-                let hexadecimal = name.dropFirst().first?.lowercased() == "x"
-                let digits = name.dropFirst(hexadecimal ? 2 : 1)
-                if let code = UInt32(digits, radix: hexadecimal ? 16 : 10), let scalar = UnicodeScalar(code) {
-                    replacement = String(scalar)
-                }
-            }
-            return replacement ?? String(match.output.0)
-        }
     }
 }

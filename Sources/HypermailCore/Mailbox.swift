@@ -13,10 +13,16 @@ public struct MailMessage: Identifiable, Codable, Equatable, Sendable {
     public let subject: String
     public let date: Date
     public let snippet: String
+    // Optional so caches written before these headers were synced still decode.
+    public let cc: String?
+    public let replyTo: String?
+    public let messageID: String?
+    public let references: String?
 
     public init(
         id: String, labels: Set<String>, sender: String, recipient: String = "",
-        subject: String, date: Date, snippet: String = ""
+        subject: String, date: Date, snippet: String = "", cc: String? = nil, replyTo: String? = nil,
+        messageID: String? = nil, references: String? = nil
     ) {
         self.id = id
         self.labels = labels
@@ -25,6 +31,10 @@ public struct MailMessage: Identifiable, Codable, Equatable, Sendable {
         self.subject = subject
         self.date = date
         self.snippet = snippet
+        self.cc = cc
+        self.replyTo = replyTo
+        self.messageID = messageID
+        self.references = references
     }
 
     public var displaySender: String {
@@ -87,7 +97,8 @@ public struct MailThread: Identifiable, Codable, Equatable, Sendable {
     public func matches(_ query: String, bodies: [String: String]) -> Bool {
         let words = query.split(whereSeparator: \.isWhitespace)
         let indexedText = messages.map {
-            [$0.sender, $0.recipient, $0.subject, $0.snippet, bodies[$0.id] ?? ""].joined(separator: "\n")
+            [$0.sender, $0.recipient, $0.cc ?? "", $0.subject, $0.snippet, bodies[$0.id] ?? ""]
+                .joined(separator: "\n")
         }.joined(separator: "\n")
         return words.allSatisfy { indexedText.localizedStandardContains(String($0)) }
     }

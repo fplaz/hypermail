@@ -7,11 +7,18 @@ import HypermailCore
 @main
 @MainActor
 struct HypermailApp: App {
-    @State private var mailbox = MailboxStore(isSamplePreview: Bundle.main.bundleIdentifier == "com.hypermail.preview")
+    @State private var mailbox: MailboxStore
+    @State private var compose: ComposeStore
+
+    init() {
+        let mailbox = MailboxStore(isSamplePreview: Bundle.main.bundleIdentifier == "com.hypermail.preview")
+        _mailbox = State(initialValue: mailbox)
+        _compose = State(initialValue: ComposeStore(mailbox: mailbox))
+    }
 
     var body: some Scene {
         Window(mailbox.isSamplePreview ? "Hypermail Preview" : "Hypermail", id: "mailbox") {
-            HypermailWindow(store: mailbox)
+            HypermailWindow(store: mailbox, compose: compose)
                 .frame(minWidth: 680, minHeight: 520)
         }
         .windowStyle(.hiddenTitleBar)
@@ -67,6 +74,7 @@ private struct HypermailCommands: Commands {
         CommandMenu("Message") {
             item("Reply", .reply, key: "r")
             item("Reply All", .replyAll, key: "r", modifiers: [.command, .shift])
+            item("Send", .send, key: .return)
             Divider()
             item("Mark Done", .done, key: "e")
             item("Mark Not Done", .notDone, key: "e", modifiers: [.command, .shift])

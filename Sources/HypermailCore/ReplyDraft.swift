@@ -1,24 +1,42 @@
 import Foundation
 
-/// A reply built from the fields Gmail metadata gives us (From, To, Subject) and opened as a `mailto:` URL.
+/// The recipients, subject, and threading headers for a reply, built from the original message's headers.
 public struct ReplyDraft: Hashable, Sendable {
     public let to: [String]
     public let cc: [String]
     public let subject: String
+    /// The original Message-ID, for the reply's In-Reply-To header.
+    public let inReplyTo: String?
+    /// The original References followed by its Message-ID, for the reply's References header.
+    public let references: [String]
 
     public init(replyingTo message: MailMessage, subject: String, all: Bool, ownAddress: String?) {
         let own = ownAddress?.lowercased()
         let senders = Self.addresses(in: message.sender)
         let recipients = Self.addresses(in: message.recipient)
+        let copied = Self.addresses(in: message.cc ?? "")
         let sentByMe = own.map { own in senders.contains { $0.lowercased() == own } } ?? false
-        // Replying to your own message goes back to the people you wrote to, as Gmail does.
-        let others = recipients.filter { $0.lowercased() != own }
-        let primary = sentByMe && !recipients.isEmpty ? (others.isEmpty ? recipients : others) : senders
+        let primary: [String]
+        if sentByMe, !recipients.isEmpty {
+            // Replying to your own message goes back to the people you wrote to, as Gmail does.
+            let others = recipients.filter { $0.lowercased() != own }
+            primary = others.isEmpty ? recipients : others
+        } else {
+            let replyTo = Self.addresses(in: message.replyTo ?? "")
+            primary = replyTo.isEmpty ? senders : replyTo
+        }
         var seen = Set<String>()
         to = primary.filter { seen.insert($0.lowercased()).inserted }
         if let own { seen.insert(own) }
-        cc = all ? recipients.filter { seen.insert($0.lowercased()).inserted } : []
+        let others = sentByMe ? copied : recipients + copied
+        cc = all ? others.filter { seen.insert($0.lowercased()).inserted } : []
         self.subject = Self.replySubject(subject)
+
+        let messageID = MIMEHeader.messageID(message.messageID)
+        inReplyTo = messageID
+        var references = MIMEHeader.messageIDs(in: MIMEHeader.clean(message.references ?? ""))
+        if let messageID, !references.contains(messageID) { references.append(messageID) }
+        self.references = references
     }
 
     /// Replies to `message` in `thread`, borrowing the thread's latest subject when the message has none.
@@ -30,23 +48,22 @@ public struct ReplyDraft: Hashable, Sendable {
         self.init(replyingTo: message, subject: subject, all: all, ownAddress: ownAddress)
     }
 
-    /// A `mailto:` URL with every component percent-encoded, so `+`, `&`, `?`, `#`, and non-ASCII survive intact.
-    public var url: URL? {
-        let address = Self.unreserved.union(CharacterSet(charactersIn: "@"))
-        func encode(_ list: [String]) -> String {
-            list.compactMap { $0.addingPercentEncoding(withAllowedCharacters: address) }.joined(separator: ",")
+    /// The reply text followed by the quoted original, or just the reply when the original body isn't loaded.
+    public static func body(
+        _ text: String, quoting original: String?, from message: MailMessage,
+        locale: Locale = .current, timeZone: TimeZone = .current
+    ) -> String {
+        let reply = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let quoted = (original ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !quoted.isEmpty else { return reply }
+        var style = Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale)
+        style.timeZone = timeZone
+        let sender = message.sender.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lines = quoted.components(separatedBy: .newlines).map { line in
+            line.isEmpty ? ">" : "> " + line
         }
-        var query: [String] = []
-        if !cc.isEmpty { query.append("cc=" + encode(cc)) }
-        if let subject = subject.addingPercentEncoding(withAllowedCharacters: Self.unreserved), !subject.isEmpty {
-            query.append("subject=" + subject)
-        }
-        return URL(string: "mailto:" + encode(to) + (query.isEmpty ? "" : "?" + query.joined(separator: "&")))
+        return reply + "\n\nOn \(message.date.formatted(style)), \(sender) wrote:\n" + lines.joined(separator: "\n")
     }
-
-    private static let unreserved = CharacterSet(
-        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
-    )
 
     static func replySubject(_ subject: String) -> String {
         // Each line break, with the whitespace around it (as in a folded header), becomes one space.
@@ -58,40 +75,8 @@ public struct ReplyDraft: Hashable, Sendable {
         return trimmed.lowercased().hasPrefix("re:") ? trimmed : "Re: " + trimmed
     }
 
-    /// Splits an address header such as `"Doe, Jane" <jane@example.com>, sam@example.com` into bare addresses.
+    /// The bare addresses in an address header, without display names.
     static func addresses(in header: String) -> [String] {
-        var entries: [String] = []
-        var current = ""
-        var quoted = false
-        var bracketed = false
-        var escaped = false
-        for character in header {
-            if escaped {
-                current.append(character)
-                escaped = false
-                continue
-            }
-            switch character {
-            case "\\" where quoted: escaped = true
-            case "\"": quoted.toggle()
-            case "<" where !quoted: bracketed = true
-            case ">" where !quoted: bracketed = false
-            case "," where !quoted && !bracketed:
-                entries.append(current)
-                current = ""
-                continue
-            default: break
-            }
-            current.append(character)
-        }
-        entries.append(current)
-        return entries.compactMap { entry in
-            var address = Substring(entry)
-            if let open = entry.lastIndex(of: "<"), let close = entry[open...].firstIndex(of: ">") {
-                address = entry[entry.index(after: open)..<close]
-            }
-            let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.contains("@") && !trimmed.contains(where: \.isWhitespace) ? trimmed : nil
-        }
+        MailAddress.list(in: header).map(\.address)
     }
 }
