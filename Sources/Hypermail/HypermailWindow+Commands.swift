@@ -175,6 +175,42 @@ extension HypermailWindow {
         }
     }
 
+    /// The command palette and Settings: one shared backdrop, and panels that grow in like a sheet.
+    var modalLayer: some View {
+        ZStack(alignment: .top) {
+            if showSettings || (palette != nil && store.isMailboxOpen) {
+                MailModalBackdrop(dismiss: showSettings ? closeSettings : closePalette)
+                    .transition(.opacity)
+            }
+            if let palette, store.isMailboxOpen {
+                // The stable container animates in and out; switching palettes swaps only its content.
+                ZStack {
+                    CommandPalette(
+                        commands: palette == .destinations ? destinations : commands,
+                        kind: palette, dismiss: closePalette, focus: $focus
+                    )
+                    .id(palette)
+                }
+                .frame(width: 490)
+                .padding(.top, 106)
+                .transition(.mailModalPanel)
+            }
+            if showSettings {
+                HypermailSettings(close: closeSettings)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .transition(.mailModalPanel)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(.mailModal, value: palette)
+        .animation(.mailModal, value: showSettings)
+    }
+
+    func closeSettings() {
+        showSettings = false
+        focus = focusBeforeSettings ?? .content
+    }
+
     func togglePalette() {
         if palette == .commands { closePalette() } else { openPalette(.commands) }
     }
@@ -191,6 +227,10 @@ extension HypermailWindow {
     }
 
     func handle(_ press: KeyPress) -> KeyPress.Result {
+        if showSettings, press.key == .escape, press.phase == .down {
+            closeSettings()
+            return .handled
+        }
         guard palette == nil, snoozingThread == nil, discardRequest == nil, !showSettings else { return .ignored }
         let typingModifier: EventModifiers = [.command, .option, .control]
         guard focus == .content, press.modifiers.isDisjoint(with: typingModifier) else { return .ignored }

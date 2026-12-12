@@ -119,7 +119,8 @@ private struct ThreadRow: View {
         let isUnread = thread.isUnread
         HStack(spacing: 10) {
             HStack(spacing: 4) {
-                if isUnread {
+                // A selected row shows its checkbox in the badge's place, read or unread.
+                if isUnread, !selected {
                     Group {
                         if unreadCount > 0 {
                             Text(unreadCount.formatted())

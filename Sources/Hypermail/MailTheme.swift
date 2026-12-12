@@ -333,3 +333,27 @@ struct MailEmptyState: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
+
+/// Dims the window behind a modal panel (the command palette and Settings). Clicking it dismisses the panel.
+struct MailModalBackdrop: View {
+    let dismiss: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Color.black.opacity(scheme == .dark ? 0.50 : 0.19)
+            .ignoresSafeArea()
+            .contentShape(Rectangle())
+            .onTapGesture(perform: dismiss)
+            .accessibilityHidden(true)
+    }
+}
+
+extension Animation {
+    /// How modal panels (the command palette and Settings) come and go.
+    static let mailModal = Animation.spring(duration: 0.28, bounce: 0.16)
+}
+
+extension AnyTransition {
+    /// Modal panels grow in slightly while fading, the way a sheet appears.
+    static var mailModalPanel: AnyTransition { .scale(scale: 0.94).combined(with: .opacity) }
+}

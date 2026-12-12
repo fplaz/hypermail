@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// The in-app Settings pane, shown as a sheet over the mailbox: keyboard shortcut reference and appearance options.
+/// The in-app Settings pane, shown over the mailbox like the command palette: keyboard shortcut reference and
+/// appearance options.
 struct HypermailSettings: View {
     let close: () -> Void
     @Environment(\.colorScheme) private var scheme
@@ -33,6 +34,10 @@ struct HypermailSettings: View {
         .frame(width: 680, height: 520)
         .foregroundStyle(theme.text)
         .background(theme.canvas)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(theme.line) }
+        .shadow(color: .black.opacity(0.16), radius: 22, y: 12)
+        .accessibilityAddTraits(.isModal)
         .tint(theme.accent)
         .font(typography.bodyFont)
         .environment(\.mailTypography, typography)

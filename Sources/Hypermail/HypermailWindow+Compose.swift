@@ -74,7 +74,7 @@ extension HypermailWindow {
             .padding(.leading, ComposePane.margin)
             .padding(.bottom, 37 + ComposePane.margin - 4)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-            .accessibilityHidden(palette != nil)
+            .accessibilityHidden(palette != nil || showSettings)
         }
     }
 

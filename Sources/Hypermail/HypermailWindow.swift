@@ -53,9 +53,7 @@ struct HypermailWindow: View {
             if store.isMailboxOpen, compose.message != nil {
                 composeOverlay
             }
-            if let palette, store.isMailboxOpen {
-                paletteOverlay(palette)
-            }
+            modalLayer
         }
         .onGeometryChange(for: CGSize.self) {
             $0.size
@@ -102,9 +100,6 @@ struct HypermailWindow: View {
             }
             .preferredColorScheme(colorScheme.preferredScheme)
         }
-        .sheet(isPresented: $showSettings, onDismiss: { focus = focusBeforeSettings ?? .content }) {
-            HypermailSettings { showSettings = false }
-        }
         .focusedSceneValue(\.mailCommands, commandHandler)
         .font(typography.bodyFont)
         .environment(\.mailTypography, typography)
@@ -144,7 +139,7 @@ struct HypermailWindow: View {
         ) {
             if store.navigation.threadID == nil { await store.loadCurrentView() }
         }
-        .accessibilityHidden(palette != nil)
+        .accessibilityHidden(palette != nil || showSettings)
     }
 
     private var toolbar: some View {
@@ -376,18 +371,4 @@ struct HypermailWindow: View {
         .background(alignment: .top) { Rectangle().fill(theme.line).frame(height: 1) }
     }
 
-    private func paletteOverlay(_ kind: Palette) -> some View {
-        ZStack(alignment: .top) {
-            Color.black.opacity(scheme == .dark ? 0.50 : 0.19)
-                .ignoresSafeArea().onTapGesture { closePalette() }.accessibilityHidden(true)
-            CommandPalette(
-                commands: kind == .destinations ? destinations : commands,
-                kind: kind, dismiss: closePalette, focus: $focus
-            )
-            .id(kind)
-            .frame(width: 490)
-            .padding(.top, 106)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
 }
