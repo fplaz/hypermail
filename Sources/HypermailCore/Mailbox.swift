@@ -49,6 +49,8 @@ public struct MailMessage: Identifiable, Codable, Equatable, Sendable {
     }
 
     public var isUnread: Bool { labels.contains("UNREAD") }
+    /// An unsent draft. The app shows it as an editor, never as a message in the conversation.
+    public var isDraft: Bool { labels.contains("DRAFT") }
 }
 
 public struct MailThread: Identifiable, Codable, Equatable, Sendable {
@@ -63,16 +65,39 @@ public struct MailThread: Identifiable, Codable, Equatable, Sendable {
         self.gmailHistoryID = gmailHistoryID
     }
 
-    public var latest: MailMessage? { messages.last }
-    public var subject: String { messages.last(where: { !$0.subject.isEmpty })?.subject ?? "(No subject)" }
-    public var isUnread: Bool { messages.contains(where: \.isUnread) }
+    /// The messages that were sent or received, oldest first. Drafts are left out: the reader shows a draft as the
+    /// reply editor, and it doesn't count toward the thread's latest message, unread state, or navigation.
+    public var conversation: [MailMessage] { messages.filter { !$0.isDraft } }
+    /// The thread's unsent drafts, oldest first.
+    public var draftMessages: [MailMessage] { messages.filter(\.isDraft) }
+    public var hasDraft: Bool { messages.contains(where: \.isDraft) }
+    /// A thread holding only drafts: a new message that hasn't been sent yet, rather than a reply.
+    public var isDraftOnly: Bool { !messages.isEmpty && messages.allSatisfy(\.isDraft) }
+    /// The reply being drafted in this conversation, if any. Nil for a draft-only thread.
+    public var replyDraft: MailMessage? { isDraftOnly ? nil : draftMessages.last }
+
+    /// The latest sent or received message. Never a draft, so it's nil for a draft-only thread.
+    public var latest: MailMessage? { messages.last { !$0.isDraft } }
+    /// The message a list row describes: the latest sent or received message, or a draft-only thread's draft.
+    public var summary: MailMessage? { latest ?? messages.last }
+    /// Who a list row names: the latest sender, or the recipients of a draft-only thread.
+    public var listSender: String {
+        guard isDraftOnly else { return latest?.displaySender ?? "Unknown sender" }
+        let names = MailAddress.list(in: summary?.recipient ?? "").map { $0.name.isEmpty ? $0.address : $0.name }
+        return names.isEmpty ? "No recipients" : names.joined(separator: ", ")
+    }
+    public var subject: String {
+        (conversation.last { !$0.subject.isEmpty } ?? messages.last { !$0.subject.isEmpty })?.subject
+            ?? "(No subject)"
+    }
+    public var isUnread: Bool { conversation.contains(where: \.isUnread) }
     public var unreadCount: Int {
-        messages.reduce(into: 0) { count, message in
+        conversation.reduce(into: 0) { count, message in
             if message.isUnread { count += 1 }
         }
     }
     public var knownUnreadCount: Int {
-        messages.reduce(into: 0) { count, message in
+        conversation.reduce(into: 0) { count, message in
             if message.isUnread, message.id != manuallyUnreadMessageID { count += 1 }
         }
     }
@@ -86,7 +111,7 @@ public struct MailThread: Identifiable, Codable, Equatable, Sendable {
         return thread
     }
 
-    public var initialMessageID: String? { messages.last(where: \.isUnread)?.id ?? latest?.id }
+    public var initialMessageID: String? { conversation.last(where: \.isUnread)?.id ?? latest?.id }
 
     public var split: InboxSplit? {
         let inbox = messages.filter { $0.labels.contains("INBOX") }

@@ -7,6 +7,7 @@ import HypermailCore
 @main
 @MainActor
 struct HypermailApp: App {
+    @NSApplicationDelegateAdaptor(HypermailAppDelegate.self) private var appDelegate
     @State private var mailbox: MailboxStore
     @State private var compose: ComposeStore
 
@@ -20,6 +21,7 @@ struct HypermailApp: App {
         Window(mailbox.isSamplePreview ? "Hypermail Preview" : "Hypermail", id: "mailbox") {
             HypermailWindow(store: mailbox, compose: compose)
                 .frame(minWidth: 680, minHeight: 520)
+                .onAppear { appDelegate.compose = compose }
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)
@@ -74,6 +76,7 @@ private struct HypermailCommands: Commands {
             item("Reply", .reply, key: "r")
             item("Reply All", .replyAll, key: "r", modifiers: [.command, .shift])
             item("Send", .send, key: .return)
+            item((mail?.draftCount ?? 0) > 1 ? "Discard Drafts…" : "Discard Draft…", .discardDrafts)
             Divider()
             item("Mark Done", .done, key: "e")
             item("Mark Not Done", .notDone, key: "e", modifiers: [.command, .shift])
@@ -92,5 +95,26 @@ private struct HypermailCommands: Commands {
         Button(title) { mail?.perform(command) }
             .keyboardShortcut(key.map { KeyboardShortcut($0, modifiers: modifiers) })
             .disabled(mail?.canPerform(command) != true)
+    }
+}
+
+/// Gives unsaved drafts a moment to save before the app quits.
+@MainActor
+final class HypermailAppDelegate: NSObject, NSApplicationDelegate {
+    weak var compose: ComposeStore?
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let compose else { return .terminateNow }
+        compose.saveOpenDrafts()
+        guard compose.drafts.isBusy else { return .terminateNow }
+        Task {
+            // Best effort: quit once the saves finish, or after a few seconds if the network is slow.
+            let deadline = ContinuousClock.now + .seconds(3)
+            while compose.drafts.isBusy, ContinuousClock.now < deadline {
+                do { try await Task.sleep(for: .milliseconds(50)) } catch { break }
+            }
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 }

@@ -9,7 +9,7 @@ enum MailCommand: Hashable, CaseIterable {
     case search, goTo, palette, settings, newMessage
     case done, notDone, snooze, toggleRead, markUnreadAndReturn, star, undo
     case back, next, previous, expandAll, collapseAll
-    case reply, replyAll, send
+    case reply, replyAll, send, discardDrafts
     case refresh, disconnect, exitSample
     case inbox(InboxSplit)
 
@@ -18,7 +18,7 @@ enum MailCommand: Hashable, CaseIterable {
             .search, .goTo, .palette, .settings, .newMessage, .done, .notDone, .snooze, .toggleRead,
             .markUnreadAndReturn,
             .star, .undo, .back, .next, .previous, .expandAll, .collapseAll, .reply, .replyAll,
-            .send, .refresh, .disconnect, .exitSample
+            .send, .discardDrafts, .refresh, .disconnect, .exitSample
         ] + InboxSplit.allCases.map(MailCommand.inbox)
     }
 }
@@ -26,11 +26,13 @@ enum MailCommand: Hashable, CaseIterable {
 /// Published by the focused mailbox window so menu bar commands can reach its view state.
 struct MailCommandHandler: Equatable {
     let enabled: Set<MailCommand>
+    /// How many conversations Discard Drafts would act on, for its menu title.
+    let draftCount: Int
     let perform: @MainActor (MailCommand) -> Void
 
     func canPerform(_ command: MailCommand) -> Bool { enabled.contains(command) }
 
-    static func == (lhs: Self, rhs: Self) -> Bool { lhs.enabled == rhs.enabled }
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.enabled == rhs.enabled && lhs.draftCount == rhs.draftCount }
 }
 
 private struct MailCommandHandlerKey: FocusedValueKey {
@@ -63,6 +65,8 @@ enum CommandTitle {
     static let reply = "Reply"
     static let replyAll = "Reply All"
     static let send = "Send"
-    static let discardMessage = "Discard new message"
-    static let cancelReply = "Cancel reply"
+    static let closeMessage = "Close new message"
+    static let closeReply = "Close reply (keeps draft)"
+    static let discardDraft = "Discard draft"
+    static let discardDrafts = "Discard drafts"
 }

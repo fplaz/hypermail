@@ -52,6 +52,7 @@ Run `swift build`, `swift test`, and the `xcodebuild` build before calling a cha
 - Never commit `Google.local.xcconfig`, `client_secret*.json`, or `credentials.json`.
 - Log with `os.Logger` (subsystem = bundle ID, one category per area). Mark anything about mail, accounts, or tokens `privacy: .private`, and never log tokens at all. No `print`.
 - Keep the mailbox cache encrypted at rest.
+- Gmail gives a draft a new message ID on every save. Any code that merges fetched threads into `MailboxStore` must read `draftGuard.mark` before fetching and pass the result through `draftGuard.reconcile(_:since:)`, or a stale fetch brings back replaced drafts (see `DraftSyncGuard`).
 
 ## Tests
 

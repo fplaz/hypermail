@@ -43,7 +43,7 @@ public struct ReplyDraft: Hashable, Sendable {
     public init(replyingTo message: MailMessage, in thread: MailThread, all: Bool, ownAddress: String?) {
         let subject =
             message.subject.isEmpty
-            ? thread.messages.last(where: { !$0.subject.isEmpty })?.subject ?? ""
+            ? thread.conversation.last(where: { !$0.subject.isEmpty })?.subject ?? ""
             : message.subject
         self.init(replyingTo: message, subject: subject, all: all, ownAddress: ownAddress)
     }

@@ -3,6 +3,7 @@ import SwiftUI
 /// The floating New Message pane, anchored to the bottom-left corner of the window.
 struct ComposePane: View {
     @Binding var message: ComposeStore.Message
+    let saveStatus: DraftSaveStatus?
     /// The space the pane can grow into: the window minus its toolbar and status bar.
     let available: CGSize
     let focus: FocusState<HypermailWindow.Focus?>.Binding
@@ -10,7 +11,9 @@ struct ComposePane: View {
     let minimize: () -> Void
     let restore: () -> Void
     let toggleExpanded: () -> Void
+    /// Closes the pane: an empty draft just closes, and one with content asks whether to save it.
     let close: () -> Void
+    let discard: () -> Void
     let send: () -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.mailTypography) private var typography
@@ -44,7 +47,7 @@ struct ComposePane: View {
         .overlay { shape.strokeBorder(theme.line).allowsHitTesting(false) }
         .shadow(color: .black.opacity(scheme == .dark ? 0.5 : 0.18), radius: 20, y: 8)
         .onKeyPress(.escape, phases: .down) { _ in
-            // Esc discards, like the X button: an empty draft closes, one with text asks first.
+            // Esc closes, like the X button: an empty draft just closes, one with content asks to save it.
             guard message.mode != .minimized else { return .ignored }
             close()
             return .handled
@@ -80,7 +83,7 @@ struct ComposePane: View {
                 symbol: message.mode == .expanded
                     ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                 action: toggleExpanded)
-            ComposeIconButton(label: "Discard message", symbol: "xmark", action: close)
+            ComposeIconButton(label: "Close message", symbol: "xmark", action: close)
                 .disabled(message.isSending)
         }
         .padding(.leading, 14)
@@ -120,8 +123,10 @@ struct ComposePane: View {
                     .frame(maxHeight: .infinity)
             }
             .disabled(message.isSending)
-            ComposeFooter(isSending: message.isSending, error: message.error, send: send) {
-                ComposeIconButton(label: "Discard message", symbol: "trash", action: close)
+            ComposeFooter(
+                isSending: message.isSending, error: message.error, saveStatus: saveStatus, send: send
+            ) {
+                ComposeIconButton(label: "Discard draft", symbol: "trash", action: discard)
                     .disabled(message.isSending)
             }
             .background(alignment: .top) { Rectangle().fill(theme.line).frame(height: 1) }

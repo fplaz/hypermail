@@ -67,7 +67,8 @@ enum SampleMailbox {
 
     /// The sample account's own address, so replies and Reply All leave it out as they do for a real account.
     static let ownAddress = "sam@example.com"
-    private static let owner = "Sam <sam@example.com>"
+    /// The From header on mail the sample account sends or drafts.
+    static let owner = "Sam <sam@example.com>"
 
     /// A message the sample account "sent", shown locally because there's no Gmail account to sync it from.
     static func sentMessage(to: [String], cc: [String], subject: String, body: String) -> MailMessage {
@@ -81,7 +82,10 @@ enum SampleMailbox {
     private static let now = Date()
     private static let followUp = "Thursday morning works for me. I’ll confirm which room we can use."
 
-    static let threads: [MailThread] = letters.enumerated().map { index, letter in
+    /// Message-ID headers, so reply drafts can find the message they answer as they do in Gmail.
+    private static func header(_ id: String) -> String { "<\(id)@example.com>" }
+
+    private static let conversations: [MailThread] = letters.enumerated().map { index, letter in
         let date = now.addingTimeInterval(-Double(index + 1) * 1720)
         var labels = Set<String>()
         if letter.inbox { labels.insert("INBOX") }
@@ -90,23 +94,60 @@ enum SampleMailbox {
         let latest = MailMessage(
             id: "sample-message-\(index)", labels: labels, sender: letter.sender,
             recipient: "sam@example.com", subject: letter.subject, date: date,
-            snippet: letter.text.split(whereSeparator: \.isNewline).joined(separator: " "))
+            snippet: letter.text.split(whereSeparator: \.isNewline).joined(separator: " "),
+            messageID: header("sample-message-\(index)"))
         var messages = [latest]
         if index == 0 {
             messages.insert(
                 MailMessage(
                     id: "sample-follow-up", labels: labels, sender: letter.sender,
                     recipient: "sam@example.com", subject: letter.subject,
-                    date: date.addingTimeInterval(-3_600), snippet: followUp), at: 0)
+                    date: date.addingTimeInterval(-3_600), snippet: followUp,
+                    messageID: header("sample-follow-up"), references: header("sample-first")), at: 0)
             messages.insert(
                 MailMessage(
-                    id: "sample-first", labels: ["SENT"], sender: "Sam <sam@example.com>",
+                    id: "sample-first", labels: ["SENT"], sender: owner,
                     recipient: "mara@example.com", subject: letter.subject,
                     date: date.addingTimeInterval(-86_400),
-                    snippet: "Could we look at the floor plan together this week?"), at: 0)
+                    snippet: "Could we look at the floor plan together this week?",
+                    messageID: header("sample-first")), at: 0)
         }
         return MailThread(id: "sample-thread-\(index)", messages: messages)
     }
+
+    /// The drafts the sample mailbox starts with: a new message to Pia, and a reply in Devon's conversation.
+    /// `LocalDraftStorage` holds their content, and `threads` shows them as DRAFT messages, as a Gmail sync would.
+    static let drafts: [StoredDraft] = [
+        StoredDraft(
+            identity: DraftIdentity(
+                draftID: "sample-draft-0", messageID: "sample-draft-message-0", threadID: "sample-draft-thread-0"),
+            content: DraftContent(
+                to: "Pia Flores <pia@example.com>", subject: "Notes on your introduction",
+                body:
+                    "Hi Pia,\n\nI read the introduction twice. The opening story works well. I’d cut the second paragraph and move the dates to the end.\n\n"
+            )),
+        StoredDraft(
+            identity: DraftIdentity(
+                draftID: "sample-draft-1", messageID: "sample-draft-message-1", threadID: "sample-thread-3"),
+            content: DraftContent(
+                to: "devon@example.com", subject: "Re: Which train should I book?",
+                body: "The 9:03 sounds right. Breakfast first, then", threadID: "sample-thread-3",
+                inReplyTo: header("sample-message-3"), references: [header("sample-message-3")]))
+    ]
+
+    static let threads: [MailThread] = {
+        var threads = conversations
+        for (offset, draft) in drafts.enumerated() {
+            let message = draft.content.message(
+                id: draft.identity.messageID, sender: owner, date: now.addingTimeInterval(-Double(offset + 1) * 600))
+            if let index = threads.firstIndex(where: { $0.id == draft.identity.threadID }) {
+                threads[index].messages.append(message)
+            } else {
+                threads.append(MailThread(id: draft.identity.threadID, messages: [message]))
+            }
+        }
+        return threads
+    }()
 
     static var bodies: [String: String] {
         var values = Dictionary(
@@ -114,6 +155,7 @@ enum SampleMailbox {
         values["sample-first"] =
             "Hi Mara,\n\nCould we look at the floor plan together this week? Thursday morning would be ideal.\n\nSam"
         values["sample-follow-up"] = followUp
+        for draft in drafts { values[draft.identity.messageID] = draft.content.body }
         return values
     }
 }

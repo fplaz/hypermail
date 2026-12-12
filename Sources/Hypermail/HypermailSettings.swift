@@ -134,8 +134,8 @@ struct HypermailSettings: View {
             shortcutSection("Writing") {
                 shortcut(CommandTitle.newMessage, "N", "⌘N")
                 shortcut(CommandTitle.send, "⌘↩")
-                shortcut(CommandTitle.discardMessage, "Esc")
-                shortcut(CommandTitle.cancelReply, "Esc")
+                shortcut(CommandTitle.closeMessage, "Esc")
+                shortcut(CommandTitle.closeReply, "Esc")
             }
             shortcutSection("From a list view") {
                 shortcut("Navigate conversations", "↑  /  ↓")

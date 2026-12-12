@@ -45,6 +45,10 @@ final class MailboxStore {
     @ObservationIgnored private var undoOperation: Operation?
     @ObservationIgnored private var historyID: String?
     @ObservationIgnored private var deletedIDs = Set<String>()
+    /// Keeps syncs that started before a local draft save from undoing it. See `MailboxStore+Drafts`.
+    @ObservationIgnored var draftGuard = DraftSyncGuard()
+    /// The signed-in account's Gmail drafts, made by `gmailDraftStorage()`.
+    @ObservationIgnored var gmailDrafts: GmailDraftStorage?
 
     private var threads: [String: MailThread] = [:]
     private var snoozedUntil: [String: Date] = [:]
@@ -208,6 +212,7 @@ final class MailboxStore {
         needsReconnect = false
         let session = GmailSession(credentials: credentials, access: access)
         api = GmailAPI { try await session.token() }
+        let drafts = gmailDraftStorage()
 
         if accountChanged {
             do {
@@ -228,6 +233,7 @@ final class MailboxStore {
                         """)
                     threads = Dictionary(uniqueKeysWithValues: saved.threads.map { ($0.id, $0) })
                     bodies = saved.bodies
+                    await drafts.remember(saved.drafts ?? [])
                     // Caches from before reply headers were synced have no Message-IDs. Dropping the
                     // checkpoint runs one full sync, which refetches them so replies thread correctly.
                     let hasReplyHeaders = saved.threads.contains { $0.messages.contains { $0.messageID != nil } }
@@ -262,6 +268,7 @@ final class MailboxStore {
         isSyncing = true
         let account = generation
         let state = revision
+        let draftMark = draftGuard.mark
         let started = Date()
         defer { if account == generation { isSyncing = false } }
         do {
@@ -276,13 +283,14 @@ final class MailboxStore {
                         \(delta.threads.count, privacy: .public) changed, \(delta.missingIDs.count, privacy: .public) removed
                         """)
                     let previous = visibleThreads.map(\.id)
-                    for id in delta.missingIDs {
+                    let missing = delta.missingIDs.filter { !draftGuard.keepsMissingThread($0, since: draftMark) }
+                    for id in missing {
                         if let removed = threads.removeValue(forKey: id) {
                             for message in removed.messages { bodies.removeValue(forKey: message.id) }
                         }
                     }
-                    deletedIDs.formUnion(delta.missingIDs)
-                    merge(delta.threads)
+                    deletedIDs.formUnion(missing)
+                    merge(draftGuard.reconcile(delta.threads, since: draftMark))
                     self.historyID = delta.historyID
                     finishRefresh(previous: previous)
                     return
@@ -295,6 +303,7 @@ final class MailboxStore {
             }
             let profile = try await api.profile()
             let initial = try await api.page(label: "INBOX")
+            let listedDrafts = await refreshDraftIndex()
             guard generation == account, revision == state else { return }
             Logger.sync.info(
                 """
@@ -302,11 +311,15 @@ final class MailboxStore {
                 \(initial.threads.count, privacy: .public) inbox threads
                 """)
             let previous = visibleThreads.map(\.id)
-            threads = Dictionary(
-                uniqueKeysWithValues: initial.threads.map { thread in
+            if let listedDrafts { draftGuard.confirmListed(listedDrafts, since: draftMark) }
+            var synced = Dictionary(
+                uniqueKeysWithValues: draftGuard.reconcile(initial.threads, since: draftMark).map { thread in
                     (thread.id, thread.preservingManualUnread(from: threads[thread.id]))
                 })
-            let liveMessageIDs = Set(initial.threads.flatMap { $0.messages.map(\.id) })
+            // Drafts saved here that no sync has confirmed yet stay, even outside the Inbox.
+            for id in draftGuard.pendingThreadIDs where synced[id] == nil { synced[id] = threads[id] }
+            threads = synced
+            let liveMessageIDs = Set(threads.values.flatMap { $0.messages.map(\.id) })
             bodies = bodies.filter { liveMessageIDs.contains($0.key) }
             inboxNextPage = initial.nextPage
             historyID = profile.historyId
@@ -379,6 +392,7 @@ final class MailboxStore {
         let capturedQuery = query
         let account = generation
         let state = revision
+        let draftMark = draftGuard.mark
         let requestID = UUID()
         let isSearch = view == .search
         if isSearch {
@@ -402,13 +416,17 @@ final class MailboxStore {
         let pageToken: String?
         if case .inbox = view { pageToken = inboxNextPage } else { pageToken = pages[view] }
 
+        // The Drafts view also rebuilds the map from Gmail draft messages to draft IDs.
+        async let listedDrafts = view == .drafts && !next ? refreshDraftIndex() : nil
         do {
             let page = try await api.page(label: view.gmailLabel, query: gmailQuery, after: next ? pageToken : nil)
+            let listed = await listedDrafts
             guard generation == account, revision == state, !Task.isCancelled,
                 !isSearch || (query == capturedQuery && searchRequest == requestID)
             else { return }
             let previous = visibleThreads.map(\.id)
-            merge(page.threads)
+            if let listed { draftGuard.confirmListed(listed, since: draftMark) }
+            merge(draftGuard.reconcile(page.threads, since: draftMark))
             if case .inbox = view {
                 inboxNextPage = page.nextPage
             } else {
@@ -449,7 +467,7 @@ final class MailboxStore {
     }
 
     func moveMessage(_ direction: Int, from current: String?) -> String? {
-        guard let messageIDs = currentThread?.messages.map(\.id), !messageIDs.isEmpty else { return nil }
+        guard let messageIDs = currentThread?.conversation.map(\.id), !messageIDs.isEmpty else { return nil }
         let index = current.flatMap { messageIDs.firstIndex(of: $0) } ?? messageIDs.count - 1
         return messageIDs[max(0, min(messageIDs.count - 1, index + direction))]
     }
@@ -575,11 +593,12 @@ final class MailboxStore {
     func dismissNotice() { notice = nil }
     func post(_ message: String) { notice = message }
 
-    /// Shows a reply sent from the sample mailbox in its conversation.
-    func appendSampleMessage(_ message: MailMessage, body: String, to threadID: String) {
-        guard isDemo, threads[threadID] != nil else { return }
-        threads[threadID]?.messages.append(message)
-        bodies[message.id] = body
+    /// Changes local mail between syncs, for drafts saved or sent from this Mac. See `MailboxStore+Drafts`.
+    func editLocalMail(_ change: (inout [String: MailThread], inout [String: String]) -> Void) {
+        let previous = visibleThreads.map(\.id)
+        change(&threads, &bodies)
+        selectNearest(previous: previous)
+        saveCache()
     }
 
     private func apply(_ operation: Operation, isUndo: Bool) {
@@ -654,8 +673,8 @@ final class MailboxStore {
             }
             return view.includes(thread)
         }.sorted {
-            let lhs = $0.latest?.date ?? .distantPast
-            let rhs = $1.latest?.date ?? .distantPast
+            let lhs = $0.summary?.date ?? .distantPast
+            let rhs = $1.summary?.date ?? .distantPast
             return lhs == rhs ? $0.id < $1.id : lhs > rhs
         }
     }
@@ -700,6 +719,8 @@ final class MailboxStore {
         cacheTask = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
             guard let self, generation == current, !isApplying else { return }
+            let drafts = await gmailDrafts?.knownDrafts
+            guard generation == current else { return }
             let all = list(.allMail)
             let inbox = all.filter { $0.split != nil }
             let other = all.lazy.filter { $0.split == nil }.prefix(max(0, 500 - inbox.count))
@@ -710,7 +731,7 @@ final class MailboxStore {
             let snapshot = CachedMailbox(
                 account: credentials.subject, threads: cached, bodies: cachedBodies,
                 historyID: historyID, nextInboxPage: historyID == nil ? nil : inboxNextPage,
-                lastSync: lastSync)
+                lastSync: lastSync, drafts: drafts)
             do { try await cache.save(snapshot) } catch {
                 guard generation == current else { return }
                 report(error, fallback: "Hypermail couldn’t save its encrypted cache.", log: .cache)
@@ -731,6 +752,8 @@ final class MailboxStore {
         bodyFailure = nil
         historyID = nil
         deletedIDs.removeAll()
+        draftGuard = DraftSyncGuard()
+        gmailDrafts = nil
         inboxNextPage = nil
         lastSync = nil
         labels = []

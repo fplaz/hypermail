@@ -107,15 +107,6 @@ enum Keychain {
     }
 }
 
-struct CachedMailbox: Codable, Sendable {
-    let account: String
-    let threads: [MailThread]
-    let bodies: [String: String]
-    let historyID: String?
-    let nextInboxPage: String?
-    let lastSync: Date?
-}
-
 actor MailCache {
     private let keyName = "mail-cache"
 

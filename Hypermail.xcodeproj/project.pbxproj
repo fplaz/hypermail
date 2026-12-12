@@ -110,6 +110,54 @@
 			isa = PBXBuildFile;
 			fileRef = BCD81B166433EB2BFF1BC00C /* OutgoingMessage.swift */;
 		};
+		3F0AFF449CD44387BC5BE2CB /* ComposeStore+Sending.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 9D1D25FFA6A2D50CB993EFF3 /* ComposeStore+Sending.swift */;
+		};
+		3D29B25596A56511CC330DD1 /* DraftSaver.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = AA3904FEA9A6CC2CCF4DBECD /* DraftSaver.swift */;
+		};
+		7F08209AB08C5642217A6F05 /* DraftStorages.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 8836BDA453F292A610D4CB50 /* DraftStorages.swift */;
+		};
+		BBDB59E00324DB156DBC181E /* HypermailWindow+Drafts.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 0657FCBAB176DB8F1F3B99F0 /* HypermailWindow+Drafts.swift */;
+		};
+		FBE09346DAB6FFA952CEA270 /* MailboxStore+Drafts.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 775E50CB68596CC8F40BD678 /* MailboxStore+Drafts.swift */;
+		};
+		D2D7D2988EBB1D1657776303 /* DraftContent.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 671DC02D5E359948CCD35E92 /* DraftContent.swift */;
+		};
+		6C9A1CD6D4EA29D1E5AF0622 /* DraftStorage.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = CC20EF8D0C1B449FB3DEF8F8 /* DraftStorage.swift */;
+		};
+		BF465A6B5B623391C07FB50A /* GmailPayload.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = D702E0FF6E3940E592FFDB9C /* GmailPayload.swift */;
+		};
+		A0E51CCF1887EAD5E03DA8C0 /* GmailAPI+Drafts.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = A4D528C85C9746DA90CC3104 /* GmailAPI+Drafts.swift */;
+		};
+		8C3CF9384732A6CC3FF6A8A2 /* GmailDraftStorage.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = B8C16BF12945B3F23D059D3E /* GmailDraftStorage.swift */;
+		};
+		A032A7037488E697A69E58C5 /* DraftSyncGuard.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 02BAAA90E702D459ABC817EC /* DraftSyncGuard.swift */;
+		};
+		B28747FBBCF4FD17C4E4756A /* CachedMailbox.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 6EDCCD5DD4816B60C6A37DE5 /* CachedMailbox.swift */;
+		};
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -287,6 +335,78 @@
 			path = OutgoingMessage.swift;
 			sourceTree = "<group>";
 		};
+		9D1D25FFA6A2D50CB993EFF3 /* ComposeStore+Sending.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = "ComposeStore+Sending.swift";
+			sourceTree = "<group>";
+		};
+		AA3904FEA9A6CC2CCF4DBECD /* DraftSaver.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = DraftSaver.swift;
+			sourceTree = "<group>";
+		};
+		8836BDA453F292A610D4CB50 /* DraftStorages.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = DraftStorages.swift;
+			sourceTree = "<group>";
+		};
+		0657FCBAB176DB8F1F3B99F0 /* HypermailWindow+Drafts.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = "HypermailWindow+Drafts.swift";
+			sourceTree = "<group>";
+		};
+		775E50CB68596CC8F40BD678 /* MailboxStore+Drafts.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = "MailboxStore+Drafts.swift";
+			sourceTree = "<group>";
+		};
+		671DC02D5E359948CCD35E92 /* DraftContent.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = DraftContent.swift;
+			sourceTree = "<group>";
+		};
+		CC20EF8D0C1B449FB3DEF8F8 /* DraftStorage.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = DraftStorage.swift;
+			sourceTree = "<group>";
+		};
+		D702E0FF6E3940E592FFDB9C /* GmailPayload.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = GmailPayload.swift;
+			sourceTree = "<group>";
+		};
+		A4D528C85C9746DA90CC3104 /* GmailAPI+Drafts.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = "GmailAPI+Drafts.swift";
+			sourceTree = "<group>";
+		};
+		B8C16BF12945B3F23D059D3E /* GmailDraftStorage.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = GmailDraftStorage.swift;
+			sourceTree = "<group>";
+		};
+		02BAAA90E702D459ABC817EC /* DraftSyncGuard.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = DraftSyncGuard.swift;
+			sourceTree = "<group>";
+		};
+		6EDCCD5DD4816B60C6A37DE5 /* CachedMailbox.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = CachedMailbox.swift;
+			sourceTree = "<group>";
+		};
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -349,6 +469,11 @@
 				8B3BC74F8BD3A8BAC690850F /* HypermailWindow+Compose.swift */,
 				5765B3717523D5232A13806E /* InlineReply.swift */,
 				B3114034DD0294686A2EF440 /* ThreadReader.swift */,
+				9D1D25FFA6A2D50CB993EFF3 /* ComposeStore+Sending.swift */,
+				AA3904FEA9A6CC2CCF4DBECD /* DraftSaver.swift */,
+				8836BDA453F292A610D4CB50 /* DraftStorages.swift */,
+				0657FCBAB176DB8F1F3B99F0 /* HypermailWindow+Drafts.swift */,
+				775E50CB68596CC8F40BD678 /* MailboxStore+Drafts.swift */,
 			);
 			path = Hypermail;
 			sourceTree = "<group>";
@@ -363,6 +488,13 @@
 				4EE6181940D2D5DD07AB496F /* MailAddress.swift */,
 				D4DBFF764E9CFF3EE229A395 /* MailText.swift */,
 				BCD81B166433EB2BFF1BC00C /* OutgoingMessage.swift */,
+				671DC02D5E359948CCD35E92 /* DraftContent.swift */,
+				CC20EF8D0C1B449FB3DEF8F8 /* DraftStorage.swift */,
+				D702E0FF6E3940E592FFDB9C /* GmailPayload.swift */,
+				A4D528C85C9746DA90CC3104 /* GmailAPI+Drafts.swift */,
+				B8C16BF12945B3F23D059D3E /* GmailDraftStorage.swift */,
+				02BAAA90E702D459ABC817EC /* DraftSyncGuard.swift */,
+				6EDCCD5DD4816B60C6A37DE5 /* CachedMailbox.swift */,
 			);
 			path = HypermailCore;
 			sourceTree = "<group>";
@@ -454,6 +586,18 @@
 				2CD66632FB76C6C161167ACF /* MailAddress.swift in Sources */,
 				03E1444478CDBF84DD431806 /* MailText.swift in Sources */,
 				B9AEDAE9D2FDC3672D493E0F /* OutgoingMessage.swift in Sources */,
+				3F0AFF449CD44387BC5BE2CB /* ComposeStore+Sending.swift in Sources */,
+				3D29B25596A56511CC330DD1 /* DraftSaver.swift in Sources */,
+				7F08209AB08C5642217A6F05 /* DraftStorages.swift in Sources */,
+				BBDB59E00324DB156DBC181E /* HypermailWindow+Drafts.swift in Sources */,
+				FBE09346DAB6FFA952CEA270 /* MailboxStore+Drafts.swift in Sources */,
+				D2D7D2988EBB1D1657776303 /* DraftContent.swift in Sources */,
+				6C9A1CD6D4EA29D1E5AF0622 /* DraftStorage.swift in Sources */,
+				BF465A6B5B623391C07FB50A /* GmailPayload.swift in Sources */,
+				A0E51CCF1887EAD5E03DA8C0 /* GmailAPI+Drafts.swift in Sources */,
+				8C3CF9384732A6CC3FF6A8A2 /* GmailDraftStorage.swift in Sources */,
+				A032A7037488E697A69E58C5 /* DraftSyncGuard.swift in Sources */,
+				B28747FBBCF4FD17C4E4756A /* CachedMailbox.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

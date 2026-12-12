@@ -4,33 +4,31 @@ import SwiftUI
 import HypermailCore
 #endif
 
-/// The New Message pane, inline replies, sending, and confirming before a draft is thrown away.
+/// The New Message pane, inline replies, sending, and confirming before a draft is closed or thrown away.
 extension HypermailWindow {
     enum DiscardRequest: Hashable {
+        /// Closing a pane with content: save it as a draft, discard it, or keep editing.
+        case closeMessage
+        /// The pane's trash button.
         case message
-        case reply
-        /// Starting a reply here would replace an unsent reply in another conversation.
-        case replaceReply(all: Bool)
+        /// A reply's trash button.
+        case reply(threadID: String)
+        /// Discard Drafts, for these conversations.
+        case drafts([String])
 
         var title: String {
             switch self {
-            case .message: "Discard this message?"
-            case .reply: "Discard this reply?"
-            case .replaceReply: "Discard your unsent reply?"
+            case .closeMessage: "Save this message as a draft?"
+            case .message, .reply: "Discard this draft?"
+            case .drafts(let ids): ids.count == 1 ? "Discard this draft?" : "Discard \(ids.count) drafts?"
             }
         }
 
         var detail: String {
             switch self {
-            case .message, .reply: "Your draft will be lost."
-            case .replaceReply: "You have an unsent reply in another conversation. Starting this reply discards it."
-            }
-        }
-
-        var confirmTitle: String {
-            switch self {
-            case .message, .reply: "Discard"
-            case .replaceReply: "Discard and Reply"
+            case .closeMessage: "You can finish it later from Drafts."
+            case .message, .reply: "Your draft will be deleted."
+            case .drafts(let ids): ids.count == 1 ? "The draft will be deleted." : "The drafts will be deleted."
             }
         }
     }
@@ -43,7 +41,7 @@ extension HypermailWindow {
         default: break
         }
         if let message = compose.message, message.mode != .minimized { return .message }
-        if let reply = compose.reply, reply.threadID == store.navigation.threadID { return .reply }
+        if compose.reply(in: store.navigation.threadID) != nil { return .reply }
         return compose.message == nil ? nil : .message
     }
 
@@ -59,6 +57,23 @@ extension HypermailWindow {
         Binding(get: { discardRequest != nil }, set: { if !$0 { discardRequest = nil } })
     }
 
+    /// The buttons of the dialog `discardRequest` shows.
+    @ViewBuilder
+    func discardButtons(_ request: DiscardRequest) -> some View {
+        switch request {
+        case .closeMessage:
+            Button("Save Draft") { saveMessageDraft() }
+            Button("Discard", role: .destructive) { discard(.message) }
+            Button("Keep Editing", role: .cancel) { keepEditing(request) }
+        case .message, .reply:
+            Button("Discard", role: .destructive) { discard(request) }
+            Button("Keep Editing", role: .cancel) { keepEditing(request) }
+        case .drafts:
+            Button("Discard", role: .destructive) { discard(request) }
+            Button("Cancel", role: .cancel) { keepEditing(request) }
+        }
+    }
+
     @ViewBuilder
     var composeOverlay: some View {
         // Not `Binding($compose.message)`: that binding force-unwraps on every read and traps when the pane closes.
@@ -66,10 +81,10 @@ extension HypermailWindow {
             // The pane sits between the toolbar (82 points with its top inset) and the status bar (37 points).
             let available = CGSize(width: windowSize.width, height: max(0, windowSize.height - 82 - 37))
             ComposePane(
-                message: compose.binding(for: draft), available: available, focus: $focus,
-                requestFocus: { pendingFocus = $0 },
+                message: compose.binding(for: draft), saveStatus: compose.drafts.statuses[draft.key],
+                available: available, focus: $focus, requestFocus: { pendingFocus = $0 },
                 minimize: minimizeMessage, restore: restoreMessage, toggleExpanded: compose.toggleExpanded,
-                close: closeMessage, send: { send(.message) }
+                close: closeMessage, discard: discardMessageRequest, send: { send(.message) }
             )
             .padding(.leading, ComposePane.margin)
             .padding(.bottom, 37 + ComposePane.margin - 4)
@@ -85,10 +100,10 @@ extension HypermailWindow {
 
     func reply(all: Bool) {
         guard let thread = store.currentThread, let message = replyMessage else { return }
-        if compose.startReply(to: message, in: thread, all: all) {
+        Task {
+            await compose.startReply(to: message, in: thread, all: all)
+            guard store.navigation.threadID == thread.id else { return }
             pendingFocus = .reply(.body)
-        } else {
-            discardRequest = .replaceReply(all: all)
         }
     }
 
@@ -99,12 +114,13 @@ extension HypermailWindow {
                 await compose.sendMessage()
                 if compose.message == nil, case .compose = focus { focusMailbox() }
             case .reply:
-                let sentID = await compose.sendReply()
-                if let sentID {
+                guard let threadID = store.navigation.threadID else { return }
+                let sentID = await compose.sendReply(in: threadID)
+                if let sentID, store.navigation.threadID == threadID {
                     expandedMessages.insert(sentID)
                     activeMessage = sentID
                 }
-                if compose.reply == nil, case .reply = focus { focusMailbox() }
+                if compose.reply(in: threadID) == nil, case .reply = focus { focusMailbox() }
             }
         }
     }
@@ -116,48 +132,74 @@ extension HypermailWindow {
 
     func restoreMessage() {
         compose.restore()
-        pendingFocus = .compose(compose.message?.to.isEmpty == false ? .body : .to)
+        pendingFocus = .compose(compose.message?.startField ?? .to)
     }
 
+    /// The pane's X and Esc: an empty draft just closes, and one with content asks whether to save it.
     func closeMessage() {
         guard discardRequest == nil, let message = compose.message, !message.isSending else { return }
         if message.isEmpty {
-            discard(.message)
+            compose.closeEmptyMessage()
+            if case .compose = focus { focusMailbox() }
         } else {
-            discardRequest = .message
+            discardRequest = .closeMessage
         }
     }
 
-    func cancelReply() {
-        guard discardRequest == nil, let reply = compose.reply, !reply.isSending else { return }
+    /// The pane's trash button: an empty draft just closes, and one with content asks first.
+    func discardMessageRequest() {
+        guard discardRequest == nil, let message = compose.message, !message.isSending else { return }
+        if message.isEmpty { discard(.message) } else { discardRequest = .message }
+    }
+
+    func saveMessageDraft() {
+        discardRequest = nil
+        compose.saveAndCloseMessage()
+        if case .compose = focus { focusMailbox() }
+    }
+
+    /// Esc in the reply editor does what Esc does in a conversation: back to the list. The reply stays as a draft
+    /// if it has text, and an empty one is dropped (see `ComposeStore.threadChanged`).
+    func closeReply() {
+        guard discardRequest == nil else { return }
+        back()
+        focusMailbox()
+    }
+
+    /// The reply's trash button: an empty reply goes at once, and one with text asks first.
+    func discardReplyRequest() {
+        guard discardRequest == nil, let threadID = store.navigation.threadID,
+            let reply = compose.reply(in: threadID), !reply.isSending
+        else { return }
         if reply.isEmpty {
-            discard(.reply)
+            discard(.reply(threadID: threadID))
         } else {
-            discardRequest = .reply
+            discardRequest = .reply(threadID: threadID)
         }
     }
 
     func discard(_ request: DiscardRequest) {
         discardRequest = nil
         switch request {
-        case .message:
+        case .closeMessage, .message:
             compose.discardMessage()
             if case .compose = focus { focusMailbox() }
-        case .reply:
-            compose.discardReply()
+        case .reply(let threadID):
+            compose.discardReply(in: threadID)
             focusMailbox()
-        case .replaceReply(let all):
-            compose.discardReply()
-            reply(all: all)
+        case .drafts(let threadIDs):
+            // Run from the palette while typing, the discarded editor may be the one focus returned to.
+            if isEditingDraft { focusMailbox() }
+            Task { await compose.discardDrafts(in: threadIDs) }
         }
     }
 
     func keepEditing(_ request: DiscardRequest) {
         discardRequest = nil
         switch request {
-        case .message: pendingFocus = .compose(.body)
+        case .closeMessage, .message: pendingFocus = .compose(.body)
         case .reply: pendingFocus = .reply(.body)
-        case .replaceReply: focusMailbox()
+        case .drafts: break
         }
     }
 

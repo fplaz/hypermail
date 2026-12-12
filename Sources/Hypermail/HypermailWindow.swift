@@ -71,14 +71,16 @@ struct HypermailWindow: View {
                 compose.reset()
             }
         }
-        .onChange(of: store.navigation.threadID) { _, id in
+        .onChange(of: store.navigation.threadID) { old, id in
+            compose.threadChanged(from: old, to: id)
+            if case .reply = focus { focusMailbox() }
+            if redirectDraftThread() { return }
             let initial = store.currentThread?.initialMessageID
             activeMessage = initial
             expandedMessages = initial.map { [$0] } ?? []
             replyScrollRequest += 1
-            compose.threadChanged(to: id)
-            if case .reply = focus { focusMailbox() }
         }
+        .onDisappear { compose.saveOpenDrafts() }
         .task(id: pendingFocus) { await applyPendingFocus() }
         .confirmationDialog("Disconnect Gmail?", isPresented: $confirmDisconnect, titleVisibility: .visible) {
             Button("Disconnect", role: .destructive) { Task { await store.disconnect() } }
@@ -89,8 +91,7 @@ struct HypermailWindow: View {
             discardRequest?.title ?? "", isPresented: isConfirmingDiscard, titleVisibility: .visible,
             presenting: discardRequest
         ) { request in
-            Button(request.confirmTitle, role: .destructive) { discard(request) }
-            Button("Keep Editing", role: .cancel) { keepEditing(request) }
+            discardButtons(request)
         } message: { request in
             Text(request.detail)
         }
@@ -113,14 +114,14 @@ struct HypermailWindow: View {
                 ThreadReader(
                     store: store, compose: compose, thread: thread, activeMessage: activeMessage,
                     expanded: expandedMessages, scrollRequest: replyScrollRequest, focus: $focus,
-                    toggleMessage: toggleMessage, sendReply: { send(.reply) }, cancelReply: cancelReply
+                    toggleMessage: toggleMessage, sendReply: { send(.reply) }, closeReply: closeReply,
+                    discardReply: discardReplyRequest
                 )
                 .id(thread.id)
             } else {
                 inboxHeader
-                ThreadList(store: store, view: store.navigation.view) { id in
-                    store.open(id)
-                    focus = .content
+                ThreadList(store: store, view: store.navigation.view, unsavedDrafts: compose.replyThreadIDs) { id in
+                    openThread(id)
                 }
                 .id(store.navigation.view)
             }
@@ -193,10 +194,7 @@ struct HypermailWindow: View {
                     .font(typography.font(size: 18, weight: .medium))
                     .focused($focus, equals: .search)
                     .onSubmit {
-                        if let id = store.navigation.selection {
-                            store.open(id)
-                            focus = .content
-                        }
+                        if let id = store.navigation.selection { openThread(id) }
                     }
                     .onKeyPress(.downArrow) {
                         focus = .content

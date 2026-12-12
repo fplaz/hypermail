@@ -3,9 +3,12 @@ import SwiftUI
 /// A reply composed in the conversation, below the message it answers.
 struct InlineReply: View {
     @Binding var reply: ComposeStore.Reply
+    let saveStatus: DraftSaveStatus?
     let focus: FocusState<HypermailWindow.Focus?>.Binding
     let send: () -> Void
-    let cancel: () -> Void
+    /// Goes back to the list. The reply stays as a draft if it has text.
+    let close: () -> Void
+    let discard: () -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.mailTypography) private var typography
 
@@ -23,12 +26,13 @@ struct InlineReply: View {
                     .frame(minHeight: 150, idealHeight: 190)
             }
             .disabled(reply.isSending)
-            ComposeFooter(isSending: reply.isSending, error: reply.error, send: send) {
-                Button("Cancel", action: cancel)
+            ComposeFooter(isSending: reply.isSending, error: reply.error, saveStatus: saveStatus, send: send) {
+                Button("Close", action: close)
                     .buttonStyle(.plain)
                     .font(typography.font(size: 12))
                     .foregroundStyle(theme.muted)
                     .disabled(reply.isSending)
+                    .help("Back to the list. Your reply stays as a draft.")
                 KeyCaps(label: "Esc")
             }
             .background(alignment: .top) { Rectangle().fill(theme.line).frame(height: 1) }
@@ -36,9 +40,10 @@ struct InlineReply: View {
         .foregroundStyle(theme.text)
         .background(theme.elevated, in: shape)
         .overlay { shape.strokeBorder(theme.accent.opacity(0.65)).allowsHitTesting(false) }
-        // Key down only: a held Esc must cancel once, not again (or go back to the list) as it repeats.
+        // Key down only: a held Esc must go back once, not again (or out of a search) as it repeats.
         .onKeyPress(.escape, phases: .down) { _ in
-            cancel()
+            guard !reply.isSending else { return .handled }
+            close()
             return .handled
         }
         .accessibilityElement(children: .contain)
@@ -60,7 +65,7 @@ struct InlineReply: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
-            ComposeIconButton(label: "Discard reply", symbol: "trash", action: cancel)
+            ComposeIconButton(label: "Discard draft", symbol: "trash", action: discard)
                 .disabled(reply.isSending)
         }
         .padding(.leading, 14)

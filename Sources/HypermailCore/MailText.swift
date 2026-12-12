@@ -33,6 +33,33 @@ public enum MailText {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Plain text without a trailing quoted original: an "On … wrote:" line (which Gmail may wrap onto a second
+    /// line) followed only by `>` lines and blank lines. Text without such a quote comes back with `\n` line
+    /// endings and is otherwise unchanged.
+    public static func removingQuotedReply(_ value: String) -> String {
+        let text = value.replacingOccurrences(of: "\r\n", with: "\n")
+        let lines = text.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        var end = lines.count
+        var quotes = false
+        while end > 0, lines[end - 1].isEmpty || lines[end - 1].hasPrefix(">") {
+            quotes = quotes || lines[end - 1].hasPrefix(">")
+            end -= 1
+        }
+        guard quotes, end > 0, lines[end - 1].hasSuffix("wrote:") else { return text }
+        var start = end - 1
+        if !lines[start].hasPrefix("On "), start > 0 { start -= 1 }
+        guard lines[start].hasPrefix("On ") else { return text }
+        let kept = text.components(separatedBy: "\n").prefix(start).joined(separator: "\n")
+        return kept.replacingOccurrences(of: "\\s+\\z", with: "", options: .regularExpression)
+    }
+
+    /// HTML without the quoted original Gmail adds to a reply: everything from its `gmail_quote` block on.
+    public static func removingQuotedHTML(_ value: String) -> String {
+        value.replacingOccurrences(
+            of: #"(?is)<(?:div|blockquote)\b[^>]*\bclass\s*=\s*["'][^"']*\bgmail_quote\b.*\z"#, with: "",
+            options: .regularExpression)
+    }
+
     public static func decodeEntities(_ value: String) -> String {
         let named = [
             "amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": " ",

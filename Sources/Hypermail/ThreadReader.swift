@@ -4,7 +4,8 @@ import SwiftUI
 import HypermailCore
 #endif
 
-/// One conversation's messages, with the inline reply below the message it answers.
+/// One conversation's messages, with the inline reply below the message it answers. Drafts aren't shown as
+/// messages: the conversation's saved reply opens in the reply editor instead.
 struct ThreadReader: View {
     let store: MailboxStore
     let compose: ComposeStore
@@ -15,7 +16,8 @@ struct ThreadReader: View {
     let focus: FocusState<HypermailWindow.Focus?>.Binding
     let toggleMessage: (String) -> Void
     let sendReply: () -> Void
-    let cancelReply: () -> Void
+    let closeReply: () -> Void
+    let discardReply: () -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.mailTypography) private var typography
     @State private var retry = 0
@@ -40,7 +42,7 @@ struct ThreadReader: View {
                         .accessibilityAddTraits(.isHeader)
                     VStack(spacing: 12) {
                         let replyAnchor = replyAnchor
-                        ForEach(thread.messages) { message in
+                        ForEach(thread.conversation) { message in
                             messageCard(message, theme: theme)
                                 .id(message.id)
                             if message.id == replyAnchor { inlineReply }
@@ -55,7 +57,7 @@ struct ThreadReader: View {
                 .frame(maxWidth: .infinity)
             }
             .onChange(of: scrollRequest) { _, _ in
-                if let activeMessage, thread.messages.contains(where: { $0.id == activeMessage }) {
+                if let activeMessage, thread.conversation.contains(where: { $0.id == activeMessage }) {
                     proxy.scrollTo(activeMessage, anchor: .top)
                 }
             }
@@ -67,21 +69,26 @@ struct ThreadReader: View {
                 }
             }
         }
-        .task(id: BodyRequest(ids: thread.messages.map(\.id), retry: retry)) { await store.loadBodies(for: thread.id) }
+        .task(id: BodyRequest(ids: thread.conversation.map(\.id), retry: retry)) {
+            await store.loadBodies(for: thread.id)
+        }
     }
 
     /// The message the open reply follows, or nil when the reply isn't for this thread or its message is gone.
     private var replyAnchor: String? {
-        guard let reply = compose.reply, reply.threadID == thread.id else { return nil }
-        return thread.messages.contains { $0.id == reply.messageID } ? reply.messageID : nil
+        guard let reply = compose.replies[thread.id] else { return nil }
+        return thread.conversation.contains { $0.id == reply.messageID } ? reply.messageID : nil
     }
 
     @ViewBuilder
     private var inlineReply: some View {
-        // Not `Binding($compose.reply)`: that binding force-unwraps on every read and traps when the reply closes.
-        if let draft = compose.reply, draft.threadID == thread.id {
-            InlineReply(reply: compose.binding(for: draft), focus: focus, send: sendReply, cancel: cancelReply)
-                .id(Self.replyID)
+        // Not a `Binding` to the dictionary entry: force-unwrapping it traps once the reply closes.
+        if let draft = compose.replies[thread.id] {
+            InlineReply(
+                reply: compose.binding(for: draft), saveStatus: compose.drafts.statuses[draft.key], focus: focus,
+                send: sendReply, close: closeReply, discard: discardReply
+            )
+            .id(Self.replyID)
         }
     }
 

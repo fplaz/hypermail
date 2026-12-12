@@ -71,6 +71,13 @@ extension HypermailWindow {
                 })
             // Back, Next and Previous stay off the palette; Esc, O, P and the Go menu cover them.
         }
+        let drafts = draftTargets.count
+        if drafts > 0 {
+            items.append(
+                PaletteCommand(drafts == 1 ? CommandTitle.discardDraft : CommandTitle.discardDrafts, icon: "trash") {
+                    perform(.discardDrafts)
+                })
+        }
         if store.credentials != nil {
             items.append(PaletteCommand("Refresh Gmail", icon: "arrow.clockwise", key: "⇧⌘N") { perform(.refresh) })
             if canPerform(.disconnect) {
@@ -86,13 +93,15 @@ extension HypermailWindow {
     }
 
     var commandHandler: MailCommandHandler {
-        MailCommandHandler(enabled: Set(MailCommand.allCases.filter(canPerform))) { perform($0) }
+        MailCommandHandler(
+            enabled: Set(MailCommand.allCases.filter(canPerform)), draftCount: draftTargets.count
+        ) { perform($0) }
     }
 
     /// The message a reply answers: the active message in the open conversation, or its latest one.
     var replyMessage: MailMessage? {
         guard let thread = store.currentThread else { return nil }
-        return thread.messages.first { $0.id == activeMessage } ?? thread.latest
+        return thread.conversation.first { $0.id == activeMessage } ?? thread.latest
     }
 
     private func canPerform(_ command: MailCommand) -> Bool {
@@ -119,6 +128,7 @@ extension HypermailWindow {
         case .expandAll, .collapseAll: return store.currentThread != nil
         case .reply, .replyAll: return replyMessage != nil
         case .send: return sendTarget.map { !compose.isSending($0) } ?? false
+        case .discardDrafts: return !draftTargets.isEmpty
         case .refresh: return store.credentials != nil && !store.isSyncing
         case .disconnect: return store.credentials != nil && !store.isConnecting && !store.isApplying
         case .exitSample: return store.credentials == nil && store.isDemo && !store.isSamplePreview
@@ -144,10 +154,11 @@ extension HypermailWindow {
         case .back: back()
         case .next: store.advance(1)
         case .previous: store.advance(-1)
-        case .expandAll: expandedMessages = Set(store.currentThread?.messages.map(\.id) ?? [])
+        case .expandAll: expandedMessages = Set(store.currentThread?.conversation.map(\.id) ?? [])
         case .collapseAll: expandedMessages.removeAll()
         case .reply, .replyAll: reply(all: command == .replyAll)
         case .send: if let target = sendTarget { send(target) }
+        case .discardDrafts: requestDiscardDrafts()
         case .refresh: Task { await store.refresh() }
         case .disconnect: confirmDisconnect = true
         case .exitSample: store.closeDemo()
@@ -249,7 +260,7 @@ extension HypermailWindow {
             }
         }
         if press.key == .return, store.navigation.threadID == nil, let id = store.navigation.selection {
-            store.open(id)
+            openThread(id)
             return .handled
         }
         if press.key == .downArrow || press.key == .upArrow {
@@ -268,7 +279,7 @@ extension HypermailWindow {
         if press.phase == .repeat, !["o", "p"].contains(key) { return .ignored }
         if press.key == .space, !shift {
             if let thread = store.currentThread {
-                let id = thread.messages.first { $0.id == activeMessage }?.id ?? thread.initialMessageID
+                let id = thread.conversation.first { $0.id == activeMessage }?.id ?? thread.initialMessageID
                 guard let id else { return .ignored }
                 toggleMessage(id)
             } else {

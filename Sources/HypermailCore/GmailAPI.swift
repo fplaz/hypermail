@@ -56,7 +56,7 @@ private final class RejectHTTPRedirects: NSObject, URLSessionTaskDelegate, Senda
     }
 }
 
-public enum GmailError: LocalizedError {
+public enum GmailError: LocalizedError, Equatable {
     case invalidResponse, needsSignIn, unavailableMailbox
     case http(Int)
 
@@ -167,16 +167,21 @@ public struct GmailAPI: Sendable {
                 result[message.id] = ""
                 continue
             }
-            var data = body.body?.data
-            if data == nil, let attachment = body.body?.attachmentId {
-                let response = try await decode(
-                    GmailPartBody.self, path: ["messages", message.id, "attachments", attachment])
-                data = response.data
-            }
-            let raw = data.flatMap { MailText.decodeBody($0, contentType: body.header("Content-Type")) } ?? ""
+            let raw = try await text(of: body, in: message.id)
             result[message.id] = body.mimeType?.lowercased() == "text/html" ? MailText.plainText(fromHTML: raw) : raw
         }
         return result
+    }
+
+    /// A text part's decoded content, fetched separately when Gmail left a large part out of the message.
+    func text(of part: GmailPart, in messageID: String) async throws -> String {
+        var data = part.body?.data
+        if data == nil, let attachment = part.body?.attachmentId {
+            let response = try await decode(
+                GmailPartBody.self, path: ["messages", messageID, "attachments", attachment])
+            data = response.data
+        }
+        return data.flatMap { MailText.decodeBody($0, contentType: part.header("Content-Type")) } ?? ""
     }
 
     public func apply(_ batch: LabelBatch) async throws {
@@ -272,10 +277,18 @@ public struct GmailAPI: Sendable {
         return results
     }
 
-    private func decode<Response: Decodable>(
-        _ type: Response.Type, path: [String], query: [URLQueryItem] = [], body: Data? = nil
+    /// The HTTP methods the Gmail endpoints use.
+    enum Method: String {
+        case get = "GET"
+        case post = "POST"
+        case put = "PUT"
+        case delete = "DELETE"
+    }
+
+    func decode<Response: Decodable>(
+        _ type: Response.Type, path: [String], query: [URLQueryItem] = [], body: Data? = nil, method: Method? = nil
     ) async throws -> Response {
-        let bytes = try await request(path: path, query: query, body: body)
+        let bytes = try await request(path: path, query: query, body: body, method: method)
         do {
             return try JSONDecoder().decode(type, from: bytes)
         } catch {
@@ -284,7 +297,10 @@ public struct GmailAPI: Sendable {
         }
     }
 
-    private func request(path: [String], query: [URLQueryItem] = [], body: Data? = nil) async throws -> Data {
+    /// Sends one request. `method` defaults to POST with a body and GET without one.
+    func request(
+        path: [String], query: [URLQueryItem] = [], body: Data? = nil, method: Method? = nil
+    ) async throws -> Data {
         let endpoint = path.reduce(root) { $0.appendingPathComponent($1) }
         var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)!
         if !query.isEmpty {
@@ -294,8 +310,8 @@ public struct GmailAPI: Sendable {
         guard let url = components.url else { throw GmailError.invalidResponse }
         var request = URLRequest(url: url)
         request.setValue("Bearer " + (try await token()), forHTTPHeaderField: "Authorization")
+        request.httpMethod = (method ?? (body == nil ? .get : .post)).rawValue
         if let body {
-            request.httpMethod = "POST"
             request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
@@ -313,76 +329,5 @@ public struct GmailAPI: Sendable {
             throw GmailError.http(status)
         }
         return data
-    }
-}
-
-private struct GmailThreadResponse: Decodable {
-    let id: String
-    let historyId: String?
-    let messages: [Message]?
-
-    struct Message: Decodable {
-        let id: String
-        let labelIds: [String]?
-        let internalDate: String?
-        let snippet: String?
-        let payload: GmailPart?
-    }
-
-    var thread: MailThread? {
-        guard let messages, !messages.isEmpty else { return nil }
-        return MailThread(
-            id: id,
-            messages: messages.map {
-                MailMessage(
-                    id: $0.id, labels: Set($0.labelIds ?? []),
-                    sender: $0.payload?.header("From") ?? "Unknown sender",
-                    recipient: $0.payload?.header("To") ?? "",
-                    subject: $0.payload?.header("Subject") ?? "",
-                    date: Date(timeIntervalSince1970: (Double($0.internalDate ?? "") ?? 0) / 1000),
-                    snippet: MailText.decodeEntities($0.snippet ?? ""),
-                    cc: $0.payload?.header("Cc"), replyTo: $0.payload?.header("Reply-To"),
-                    messageID: $0.payload?.header("Message-ID"), references: $0.payload?.header("References")
-                )
-            }, gmailHistoryID: historyId)
-    }
-}
-
-private struct GmailPartBody: Decodable {
-    let data: String?
-    let attachmentId: String?
-}
-
-private struct GmailPart: Decodable {
-    struct Header: Decodable {
-        let name: String
-        let value: String
-    }
-    let mimeType: String?
-    let filename: String?
-    let headers: [Header]?
-    let body: GmailPartBody?
-    let parts: [GmailPart]?
-
-    func header(_ name: String) -> String? {
-        headers?.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }?.value
-    }
-
-    var displayPart: GmailPart? {
-        let candidates = readableParts
-        return candidates.first { $0.mimeType?.lowercased() == "text/plain" } ?? candidates.first
-    }
-
-    private var readableParts: [GmailPart] {
-        guard filename?.isEmpty != false,
-            header("Content-Disposition")?.lowercased().hasPrefix("attachment") != true
-        else { return [] }
-        if mimeType?.lowercased() == "message/rfc822" { return [] }
-        if ["text/plain", "text/html"].contains(mimeType?.lowercased() ?? ""),
-            body?.data != nil || body?.attachmentId != nil
-        {
-            return [self]
-        }
-        return (parts ?? []).flatMap(\.readableParts)
     }
 }

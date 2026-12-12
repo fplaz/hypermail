@@ -7,6 +7,8 @@ import HypermailCore
 struct ThreadList: View {
     let store: MailboxStore
     let view: MailboxView
+    /// Conversations with a reply that has text, which may not be saved yet.
+    let unsavedDrafts: Set<String>
     let open: (String) -> Void
     @Environment(\.colorScheme) private var scheme
     @State private var topID: String?
@@ -32,7 +34,8 @@ struct ThreadList: View {
                             } label: {
                                 ThreadRow(
                                     thread: thread, focusedRow: store.navigation.selection == thread.id,
-                                    selected: store.selectedIDs.contains(thread.id))
+                                    selected: store.selectedIDs.contains(thread.id),
+                                    hasDraft: thread.hasDraft || unsavedDrafts.contains(thread.id))
                             }
                             .buttonStyle(.plain)
                             .id(thread.id)
@@ -108,13 +111,14 @@ private struct ThreadRow: View {
     let thread: MailThread
     let focusedRow: Bool
     let selected: Bool
+    let hasDraft: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.mailTypography) private var typography
     @State private var hovering = false
 
     var body: some View {
         let theme = MailTheme(dark: scheme == .dark)
-        let message = thread.latest
+        let message = thread.summary
         let unreadCount = thread.knownUnreadCount
         let isUnread = thread.isUnread
         HStack(spacing: 10) {
@@ -144,11 +148,21 @@ private struct ThreadRow: View {
             .frame(minWidth: 21, alignment: .leading)
             .fixedSize(horizontal: true, vertical: false)
             .accessibilityHidden(true)
-            Text(message?.displaySender ?? "Unknown sender")
-                .font(typography.font(size: 13, weight: isUnread ? .semibold : .medium))
-                .foregroundStyle(theme.text)
-                .frame(width: 148, alignment: .leading)
-                .lineLimit(1)
+            HStack(spacing: 6) {
+                Text(thread.listSender)
+                    .font(typography.font(size: 13, weight: isUnread ? .semibold : .medium))
+                    .foregroundStyle(theme.text)
+                    .lineLimit(1)
+                if hasDraft {
+                    // Like Gmail, a conversation with an unsent draft says so in red after its sender.
+                    Text("Draft")
+                        .font(typography.font(size: 12, weight: .medium))
+                        .foregroundStyle(theme.accent)
+                        .fixedSize()
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(width: 148, alignment: .leading)
             HStack(spacing: 8) {
                 Text(thread.subject)
                     .font(typography.font(size: 13, weight: isUnread ? .semibold : .medium))
@@ -191,7 +205,9 @@ private struct ThreadRow: View {
         .onHover { hovering = $0 }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected || focusedRow ? .isSelected : [])
-        .accessibilityValue(unreadDescription(count: unreadCount, isUnread: isUnread))
+        .accessibilityValue(
+            [unreadDescription(count: unreadCount, isUnread: isUnread), hasDraft ? "Has a draft" : nil]
+                .compactMap { $0 }.joined(separator: ", "))
     }
 
     private func unreadDescription(count: Int, isUnread: Bool) -> String {

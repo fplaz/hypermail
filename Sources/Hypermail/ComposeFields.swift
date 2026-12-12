@@ -76,10 +76,11 @@ struct ComposeBodyEditor: View {
     }
 }
 
-/// The Send button, its shortcut, and the last send error.
+/// The Send button, its shortcut, the last send error, and whether the draft is saved.
 struct ComposeFooter<Trailing: View>: View {
     let isSending: Bool
     let error: String?
+    let saveStatus: DraftSaveStatus?
     let send: () -> Void
     @ViewBuilder var trailing: () -> Trailing
     @Environment(\.colorScheme) private var scheme
@@ -105,12 +106,29 @@ struct ComposeFooter<Trailing: View>: View {
                     .foregroundStyle(theme.accent)
                     .lineLimit(2)
                     .accessibilityLabel("Couldn’t send: \(error)")
+            } else if !isSending, let saveStatus {
+                saveLabel(saveStatus, theme: theme)
             }
             Spacer(minLength: 4)
             trailing()
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 46)
+    }
+
+    private func saveLabel(_ status: DraftSaveStatus, theme: MailTheme) -> some View {
+        let text: String
+        switch status {
+        case .saving: text = "Saving…"
+        case .saved: text = "Draft saved"
+        case .failed(let detail): text = "Couldn’t save draft. \(detail)"
+        }
+        let failed = if case .failed = status { true } else { false }
+        return Text(text)
+            .font(typography.font(size: 12))
+            .foregroundStyle(failed ? theme.accent : theme.muted)
+            .lineLimit(2)
+            .help(text)
     }
 }
 
@@ -149,10 +167,13 @@ extension ComposeStore {
             set: { new in self.updateMessage(draft.id) { $0 = new } })
     }
 
-    /// A binding to the inline reply that can't trap once the reply is gone. See `binding(for:)` for messages.
+    /// A binding to an inline reply that can't trap once the reply is gone. See `binding(for:)` for messages.
     func binding(for draft: Reply) -> Binding<Reply> {
         Binding(
-            get: { self.reply?.id == draft.id ? self.reply ?? draft : draft },
-            set: { new in self.updateReply(draft.id) { $0 = new } })
+            get: {
+                guard let current = self.replies[draft.threadID], current.id == draft.id else { return draft }
+                return current
+            },
+            set: { new in self.updateReply(draft) { $0 = new } })
     }
 }
