@@ -168,6 +168,15 @@ public struct MailThread: Identifiable, Codable, Equatable, Sendable {
                 return starred.map { LabelChange(messageID: $0.id, label: "STARRED", add: false) }
             }
             return eligible.suffix(1).map { LabelChange(messageID: $0.id, label: "STARRED", add: true) }
+        case .addLabel(let label):
+            // Like Gmail, a label marks the whole conversation, so every message that lacks it gets it.
+            return eligible.filter { !$0.labels.contains(label) }.map {
+                LabelChange(messageID: $0.id, label: label, add: true)
+            }
+        case .removeLabel(let label):
+            return eligible.filter { $0.labels.contains(label) }.map {
+                LabelChange(messageID: $0.id, label: label, add: false)
+            }
         }
     }
 
@@ -191,6 +200,9 @@ public struct MailThread: Identifiable, Codable, Equatable, Sendable {
 
 public enum TriageAction: Hashable, Sendable {
     case done, notDone, toggleUnread, markUnread, toggleStar
+    /// Adds or removes a Gmail label, by label ID.
+    case addLabel(String)
+    case removeLabel(String)
 }
 
 public enum SnoozePreset: CaseIterable, Hashable, Sendable {

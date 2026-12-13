@@ -80,10 +80,16 @@ public struct GmailProfile: Decodable, Sendable {
     public let historyId: String
 }
 
-public struct GmailLabel: Decodable, Identifiable, Sendable {
+public struct GmailLabel: Decodable, Hashable, Identifiable, Sendable {
     public let id: String
     public let name: String
     public let type: String?
+
+    public init(id: String, name: String, type: String? = "user") {
+        self.id = id
+        self.name = name
+        self.type = type
+    }
 }
 
 public struct GmailPage: Sendable {

@@ -65,6 +65,17 @@ enum SampleMailbox {
             inbox: false, important: true, unread: false)
     ]
 
+    /// The sample account's user labels, and the conversations (by letter index) that start with each.
+    static let labels = [
+        GmailLabel(id: "Label_sample_receipts", name: "Receipts"),
+        GmailLabel(id: "Label_sample_travel", name: "Travel"),
+        GmailLabel(id: "Label_sample_workshop", name: "Workshop")
+    ]
+    private static let labelled: [Int: Set<String>] = [
+        1: ["Label_sample_workshop"], 3: ["Label_sample_travel"], 6: ["Label_sample_receipts"],
+        7: ["Label_sample_travel"]
+    ]
+
     /// The sample account's own address, so replies and Reply All leave it out as they do for a real account.
     static let ownAddress = "sam@example.com"
     /// The sample account's name, shown in Account settings.
@@ -93,6 +104,7 @@ enum SampleMailbox {
         if letter.inbox { labels.insert("INBOX") }
         if letter.important { labels.insert("IMPORTANT") }
         if letter.unread { labels.insert("UNREAD") }
+        labels.formUnion(labelled[index] ?? [])
         let latest = MailMessage(
             id: "sample-message-\(index)", labels: labels, sender: letter.sender,
             recipient: "sam@example.com", subject: letter.subject, date: date,

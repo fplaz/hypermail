@@ -163,6 +163,8 @@ struct HypermailSettings: View {
                 shortcut(CommandTitle.snooze, "H", "⇧⌘H")
                 shortcut(CommandTitle.readStatus, "U", "⇧⌘U")
                 shortcut(CommandTitle.star, "S", "⇧⌘L")
+                shortcut(CommandTitle.label, "L")
+                shortcut(CommandTitle.goToLabel, "⇧L")
                 shortcut(CommandTitle.undo, "Z", "⌥⌘Z")
                 shortcut("Refresh Gmail", "⇧⌘N")
             }

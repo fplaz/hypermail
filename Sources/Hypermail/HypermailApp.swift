@@ -68,6 +68,7 @@ private struct HypermailCommands: Commands {
             Divider()
             item("Search Mail", .search, key: "f")
             item("Go to Mailbox…", .goTo, key: "g", modifiers: [.command, .shift])
+            item("Go to Label…", .goToLabel)
         }
         CommandMenu("Mailbox") {
             item("Refresh Gmail", .refresh, key: "n", modifiers: [.command, .shift])
@@ -91,6 +92,7 @@ private struct HypermailCommands: Commands {
             item("Toggle Read Status", .toggleRead, key: "u", modifiers: [.command, .shift])
             item("Mark Unread and Return to Inbox", .markUnreadAndReturn)
             item("Star / Remove Star", .star, key: "l", modifiers: [.command, .shift])
+            item("Label…", .label)
         }
     }
 

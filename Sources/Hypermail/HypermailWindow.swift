@@ -37,7 +37,16 @@ struct HypermailWindow: View {
         case compose(EditorField)
         case reply(EditorField)
     }
-    enum Palette: Hashable { case commands, destinations }
+    enum Palette: Hashable {
+        case commands, destinations
+        /// Labels to add to or remove from the conversations the command acts on, or a new one to create.
+        case applyLabel
+        /// Labels to open as a list of conversations.
+        case labels
+
+        /// Whether the palette has a search field that filters its rows.
+        var isSearchable: Bool { self != .commands }
+    }
 
     private struct BrowseRequest: Hashable {
         let view: MailboxView

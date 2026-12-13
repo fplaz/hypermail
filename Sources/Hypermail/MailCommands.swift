@@ -7,7 +7,7 @@ import HypermailCore
 /// Commands the main window can run, shared by the key handler, the command palette, and the menu bar.
 enum MailCommand: Hashable, CaseIterable {
     case search, goTo, palette, settings, newMessage
-    case done, notDone, snooze, toggleRead, markUnreadAndReturn, star, undo
+    case done, notDone, snooze, toggleRead, markUnreadAndReturn, star, label, goToLabel, undo
     case back, next, previous, expandAll, collapseAll
     case reply, replyAll, send, discardDrafts
     case refresh, signOut, exitSample
@@ -17,7 +17,7 @@ enum MailCommand: Hashable, CaseIterable {
         [
             .search, .goTo, .palette, .settings, .newMessage, .done, .notDone, .snooze, .toggleRead,
             .markUnreadAndReturn,
-            .star, .undo, .back, .next, .previous, .expandAll, .collapseAll, .reply, .replyAll,
+            .star, .label, .goToLabel, .undo, .back, .next, .previous, .expandAll, .collapseAll, .reply, .replyAll,
             .send, .discardDrafts, .refresh, .signOut, .exitSample
         ] + InboxSplit.allCases.map(MailCommand.inbox)
     }
@@ -62,6 +62,8 @@ enum CommandTitle {
     static let unreadAndReturn = "Mark Unread and Return to Inbox"
     static let readStatus = "Mark read / unread"
     static let star = "Star / remove star"
+    static let label = "Add or remove label"
+    static let goToLabel = "Go to label"
     static let undo = "Undo"
     static let back = "Back to List"
     static let next = "Next Conversation"

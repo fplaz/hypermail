@@ -206,6 +206,7 @@ final class MailboxStore {
         isDemo = true
         threads = Dictionary(uniqueKeysWithValues: SampleMailbox.threads.map { ($0.id, $0) })
         bodies = SampleMailbox.bodies
+        labels = SampleMailbox.labels
         selectNearest(previous: [])
     }
 
@@ -271,9 +272,7 @@ final class MailboxStore {
                 return
             }
             guard generation == signIn else { return }
-            labels = fetched.filter { $0.type == "user" }.sorted {
-                $0.name.localizedStandardCompare($1.name) == .orderedAscending
-            }
+            labels = GmailLabel.sorted(fetched)
         }
     }
 
@@ -587,9 +586,10 @@ final class MailboxStore {
         }
     }
 
-    func canPerform(_ action: TriageAction) -> Bool {
+    /// Whether `action` would change any of `ids`, or of the conversations the command acts on by default.
+    func canPerform(_ action: TriageAction, on ids: [String]? = nil) -> Bool {
         guard !isApplying, !needsReconnect else { return false }
-        return targets.contains { !(threads[$0]?.changes(for: action).isEmpty ?? true) }
+        return (ids ?? targets).contains { !(threads[$0]?.changes(for: action).isEmpty ?? true) }
     }
 
     var canMarkUnreadAndReturn: Bool {
@@ -603,8 +603,8 @@ final class MailboxStore {
         if case .inbox = navigation.view { back() } else { show(.inbox(thread.split ?? .important)) }
     }
 
-    func triage(_ action: TriageAction) {
-        guard canPerform(action) else { return }
+    func triage(_ action: TriageAction, on ids: [String]? = nil) {
+        guard canPerform(action, on: ids) else { return }
         let title: String
         switch action {
         case .done: title = "Marked Done"
@@ -612,12 +612,79 @@ final class MailboxStore {
         case .toggleUnread: title = "Read status updated"
         case .markUnread: title = "Marked unread"
         case .toggleStar: title = "Star updated"
+        case .addLabel(let id): title = "Labeled “\(labelName(id))”"
+        case .removeLabel(let id): title = "Removed “\(labelName(id))”"
         }
-        let changes = targets.compactMap { id -> (String, [LabelChange])? in
+        let changes = (ids ?? targets).compactMap { id -> (String, [LabelChange])? in
             guard let edits = threads[id]?.changes(for: action), !edits.isEmpty else { return nil }
             return (id, edits)
         }
         apply(Operation(title: title, changes: Dictionary(uniqueKeysWithValues: changes)), isUndo: false)
+    }
+
+    // MARK: Labels
+
+    /// Whether the label command (L) has a conversation to act on.
+    var canLabel: Bool {
+        guard !isApplying, !needsReconnect else { return false }
+        return targets.contains { threads[$0]?.canTakeLabels == true }
+    }
+
+    /// Whether every conversation the label command acts on already has `label`, so choosing it removes it.
+    func targetsHaveLabel(_ label: String) -> Bool {
+        let labelable = targets.compactMap { threads[$0] }.filter(\.canTakeLabels)
+        return !labelable.isEmpty && labelable.allSatisfy { $0.hasLabel(label) }
+    }
+
+    /// Adds `label` to the conversations the command acts on, or removes it if they all have it already.
+    func toggleLabel(_ label: GmailLabel) {
+        triage(targetsHaveLabel(label.id) ? .removeLabel(label.id) : .addLabel(label.id))
+    }
+
+    /// Creates a label called `name` and adds it to the conversations the command acts on. If a label with that
+    /// name already exists, in Hypermail or in Gmail, it uses that one instead.
+    func createLabel(named name: String) async {
+        guard let name = GmailLabel.cleanName(name) else { return }
+        let ids = targets
+        if let existing = GmailLabel.named(name, in: labels) {
+            triage(.addLabel(existing.id), on: ids)
+            return
+        }
+        let account = generation
+        let label: GmailLabel
+        if let api {
+            do {
+                label = try await api.createLabel(named: name)
+            } catch GmailError.http(409) {
+                // Gmail already has a label by that name, maybe made on another device. Use it.
+                do {
+                    let fetched = try await api.labels()
+                    guard account == generation else { return }
+                    labels = GmailLabel.sorted(fetched)
+                    guard let match = GmailLabel.named(name, in: fetched) else { throw GmailError.http(409) }
+                    label = match
+                } catch {
+                    guard account == generation else { return }
+                    report(error, fallback: "Gmail couldn’t create that label.", log: .sync)
+                    return
+                }
+            } catch {
+                guard account == generation else { return }
+                report(error, fallback: "Gmail couldn’t create that label.", log: .sync)
+                return
+            }
+        } else if isDemo {
+            label = GmailLabel(id: "Label_sample_\(UUID().uuidString)", name: name)
+        } else {
+            return
+        }
+        guard account == generation else { return }
+        if !labels.contains(where: { $0.id == label.id }) { labels = GmailLabel.sorted(labels + [label]) }
+        triage(.addLabel(label.id), on: ids)
+    }
+
+    private func labelName(_ id: String) -> String {
+        labels.first { $0.id == id }?.name ?? "label"
     }
 
     func undo() {

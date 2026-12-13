@@ -50,6 +50,10 @@
 			isa = PBXBuildFile;
 			fileRef = 0C047C6036AED819B73BB95F /* GoogleProfile.swift */;
 		};
+		A1B2C3D4E5F60718293A4B5C /* MailLabels.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = B2C3D4E5F60718293A4B5C6D /* MailLabels.swift */;
+		};
 		612051F8105438D270999321 /* Mailbox.swift in Sources */ = {
 			isa = PBXBuildFile;
 			fileRef = 5817017FD841786069ADE8E6 /* Mailbox.swift */;
@@ -253,6 +257,12 @@
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = GoogleProfile.swift;
+			sourceTree = "<group>";
+		};
+		B2C3D4E5F60718293A4B5C6D /* MailLabels.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = MailLabels.swift;
 			sourceTree = "<group>";
 		};
 		5817017FD841786069ADE8E6 /* Mailbox.swift */ = {
@@ -526,6 +536,7 @@
 				5A10D715955620D138D84D5F /* GmailAPI.swift */,
 				6D7A0C09E289E6D47723E816 /* GoogleOAuth.swift */,
 				0C047C6036AED819B73BB95F /* GoogleProfile.swift */,
+				B2C3D4E5F60718293A4B5C6D /* MailLabels.swift */,
 				5817017FD841786069ADE8E6 /* Mailbox.swift */,
 				D0B287AE7E12C5ABBE9A0168 /* ReplyDraft.swift */,
 				4EE6181940D2D5DD07AB496F /* MailAddress.swift */,
@@ -621,6 +632,7 @@
 				7755DDEA5B742D1A7737072E /* GmailAPI.swift in Sources */,
 				C77DB9BD67CEC05DAF12E598 /* GoogleOAuth.swift in Sources */,
 				CDB6A10D6D3ABE472437C80A /* GoogleProfile.swift in Sources */,
+				A1B2C3D4E5F60718293A4B5C /* MailLabels.swift in Sources */,
 				612051F8105438D270999321 /* Mailbox.swift in Sources */,
 				F8F79F98590C80371FB39CF8 /* ReplyDraft.swift in Sources */,
 				A0CB3D10E969FE6013441EF4 /* ComposeFields.swift in Sources */,

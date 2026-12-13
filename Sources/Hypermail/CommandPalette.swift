@@ -4,12 +4,15 @@ struct PaletteCommand {
     let title: String
     let icon: String
     let key: String?
+    /// Shows a checkmark, for a label the conversations already have.
+    let checked: Bool
     let action: () -> Void
 
-    init(_ title: String, icon: String, key: String? = nil, action: @escaping () -> Void) {
+    init(_ title: String, icon: String, key: String? = nil, checked: Bool = false, action: @escaping () -> Void) {
         self.title = title
         self.icon = icon
         self.key = key
+        self.checked = checked
         self.action = action
     }
 }
@@ -60,6 +63,8 @@ struct CommandPalette: View {
     let kind: HypermailWindow.Palette
     /// Room below the palette's top edge. The commands list grows to show every command and only scrolls past this.
     let availableHeight: CGFloat
+    /// Rows that depend on what's typed, added after the matches, like "Create label".
+    var extraRows: (String) -> [PaletteCommand] = { _ in [] }
     let dismiss: () -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.mailTypography) private var typography
@@ -69,22 +74,48 @@ struct CommandPalette: View {
     @State private var hovered: Int?
 
     private var filtered: [PaletteCommand] {
-        guard kind == .destinations else { return commands }
+        guard kind.isSearchable else { return commands }
         let words = query.split(whereSeparator: \.isWhitespace)
         return commands.filter { command in
             words.allSatisfy { command.title.localizedStandardContains(String($0)) }
+        } + extraRows(query)
+    }
+
+    private var prompt: String {
+        switch kind {
+        case .commands, .destinations: "Find a mailbox"
+        case .applyLabel: "Find or create a label"
+        case .labels: "Find a label"
+        }
+    }
+
+    private var emptyText: String {
+        switch kind {
+        case .commands: "No commands available"
+        case .destinations: "No matching mailboxes"
+        case .applyLabel: "Type a name to create a label"
+        case .labels: query.isEmpty ? "No labels yet. Press L on a conversation to add one." : "No matching labels"
+        }
+    }
+
+    private var title: String {
+        switch kind {
+        case .commands: "Commands"
+        case .destinations: "Go to mailbox"
+        case .applyLabel: "Add or remove label"
+        case .labels: "Go to label"
         }
     }
 
     var body: some View {
         let theme = MailTheme(dark: scheme == .dark)
         VStack(spacing: 0) {
-            if kind == .destinations {
+            if kind.isSearchable {
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass")
                         .font(typography.font(size: 14, weight: .medium))
                         .foregroundStyle(theme.accent)
-                    TextField("Find a mailbox", text: $query)
+                    TextField(prompt, text: $query)
                         .textFieldStyle(.plain)
                         .font(typography.font(size: 16))
                         .focused($focus, equals: .palette)
@@ -146,7 +177,7 @@ struct CommandPalette: View {
             hovered = nil
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(kind == .destinations ? "Go to mailbox" : "Commands")
+        .accessibilityLabel(title)
         .onExitCommand(perform: dismiss)
     }
 
@@ -154,7 +185,7 @@ struct CommandPalette: View {
     private func options(theme: MailTheme) -> some View {
         let items = filtered
         if items.isEmpty {
-            Text(kind == .destinations ? "No matching mailboxes" : "No commands available")
+            Text(emptyText)
                 .font(typography.font(size: 13))
                 .foregroundStyle(theme.muted)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -168,6 +199,9 @@ struct CommandPalette: View {
                                 index: index, title: command.title, icon: command.icon,
                                 selected: selected, hovered: $hovered, action: { run(command) }
                             ) {
+                                if command.checked {
+                                    Image(systemName: "checkmark").accessibilityLabel("Added")
+                                }
                                 if let key = command.key { KeyCaps(label: key) }
                             }
                         }
@@ -181,12 +215,12 @@ struct CommandPalette: View {
         }
     }
 
-    /// Commands show in full; mailboxes (which can include many labels) show 9 rows and scroll.
+    /// Commands show in full; mailboxes and labels show 9 rows and scroll.
     /// Either way, the list never runs past the window.
     private func listHeight(rows: Int) -> CGFloat {
-        let shown = kind == .destinations ? min(rows, 9) : rows
+        let shown = kind.isSearchable ? min(rows, 9) : rows
         let content = CGFloat(shown) * (mailMenuOptionHeight + 1) + 11
-        let header: CGFloat = kind == .destinations ? 52 : 0
+        let header: CGFloat = kind.isSearchable ? 52 : 0
         return max(mailMenuOptionHeight * 3, min(content, availableHeight - header))
     }
 

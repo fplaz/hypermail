@@ -8,7 +8,6 @@ import HypermailCore
 extension HypermailWindow {
     private var mailboxes: [MailboxView] {
         [.inbox(.important), .inbox(.other), .done, .allMail, .sent, .drafts, .starred, .spam, .trash]
-            + store.labels.map { .label(id: $0.id, name: $0.name) }
     }
 
     var destinations: [PaletteCommand] {
@@ -22,6 +21,42 @@ extension HypermailWindow {
             + (first + remaining).map { mailbox in
                 PaletteCommand(mailbox == .done ? "Marked as done" : mailbox.title, icon: "tray") { go(to: mailbox) }
             }
+            + [PaletteCommand("Label", icon: "tag", key: "⇧L") { perform(.goToLabel) }]
+    }
+
+    /// Go to label (⇧L): every user label, opening its conversations.
+    var labelDestinations: [PaletteCommand] {
+        store.labels.map { label in
+            PaletteCommand(label.name, icon: "tag") { go(to: .label(id: label.id, name: label.name)) }
+        }
+    }
+
+    /// Add or remove label (L): every user label, checked when the conversations already have it.
+    var labelChoices: [PaletteCommand] {
+        store.labels.map { label in
+            PaletteCommand(label.name, icon: "tag", checked: store.targetsHaveLabel(label.id)) {
+                store.toggleLabel(label)
+            }
+        }
+    }
+
+    /// The "Create label" row the label palette adds for a name no label has yet.
+    func createLabelChoice(for query: String) -> [PaletteCommand] {
+        guard let name = GmailLabel.cleanName(query), GmailLabel.named(name, in: store.labels) == nil else {
+            return []
+        }
+        return [
+            PaletteCommand("Create label “\(name)”", icon: "plus") { Task { await store.createLabel(named: name) } }
+        ]
+    }
+
+    private func paletteRows(_ palette: Palette) -> [PaletteCommand] {
+        switch palette {
+        case .commands: commands
+        case .destinations: destinations
+        case .applyLabel: labelChoices
+        case .labels: labelDestinations
+        }
     }
 
     var commands: [PaletteCommand] {
@@ -59,6 +94,10 @@ extension HypermailWindow {
         if store.canPerform(.toggleStar) {
             items.append(PaletteCommand(CommandTitle.star, icon: "star", key: "S") { perform(.star) })
         }
+        if store.canLabel {
+            items.append(PaletteCommand(CommandTitle.label, icon: "tag", key: "L") { perform(.label) })
+        }
+        items.append(PaletteCommand(CommandTitle.goToLabel, icon: "tag", key: "⇧L") { perform(.goToLabel) })
         if store.canUndo {
             items.append(PaletteCommand(CommandTitle.undo, icon: "arrow.uturn.backward", key: "Z") { perform(.undo) })
         }
@@ -130,6 +169,8 @@ extension HypermailWindow {
         case .notDone: return store.canPerform(.notDone)
         case .toggleRead: return store.canPerform(.toggleUnread)
         case .star: return store.canPerform(.toggleStar)
+        case .label: return store.canLabel
+        case .goToLabel: return true
         case .markUnreadAndReturn: return store.canMarkUnreadAndReturn
         case .snooze: return store.snoozableThread != nil
         case .undo: return store.canUndo
@@ -173,6 +214,8 @@ extension HypermailWindow {
         case .toggleRead: store.triage(.toggleUnread)
         case .markUnreadAndReturn: store.markUnreadAndReturn()
         case .star: store.triage(.toggleStar)
+        case .label: openPalette(.applyLabel)
+        case .goToLabel: openPalette(.labels)
         case .snooze: snoozingThread = store.snoozableThread
         case .undo: store.undo()
         case .back: back()
@@ -219,8 +262,9 @@ extension HypermailWindow {
                 // The stable container animates in and out; switching palettes swaps only its content.
                 ZStack {
                     CommandPalette(
-                        commands: palette == .destinations ? destinations : commands,
+                        commands: paletteRows(palette),
                         kind: palette, availableHeight: windowSize.height - Self.paletteTop - 24,
+                        extraRows: palette == .applyLabel ? createLabelChoice : { _ in [] },
                         dismiss: closePalette, focus: $focus
                     )
                     .id(palette)
@@ -331,6 +375,7 @@ extension HypermailWindow {
         case "u": perform(reading ? .markUnreadAndReturn : .toggleRead)
         case "h": perform(.snooze)
         case "s": perform(.star)
+        case "l": perform(shift ? .goToLabel : .label)
         case "z": perform(.undo)
         case "r" where reading: perform(.reply)
         case "a" where reading: perform(.replyAll)
