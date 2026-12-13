@@ -10,7 +10,7 @@ enum MailCommand: Hashable, CaseIterable {
     case done, notDone, snooze, toggleRead, markUnreadAndReturn, star, undo
     case back, next, previous, expandAll, collapseAll
     case reply, replyAll, send, discardDrafts
-    case refresh, disconnect, exitSample
+    case refresh, signOut, exitSample
     case inbox(InboxSplit)
 
     static var allCases: [MailCommand] {
@@ -18,7 +18,7 @@ enum MailCommand: Hashable, CaseIterable {
             .search, .goTo, .palette, .settings, .newMessage, .done, .notDone, .snooze, .toggleRead,
             .markUnreadAndReturn,
             .star, .undo, .back, .next, .previous, .expandAll, .collapseAll, .reply, .replyAll,
-            .send, .discardDrafts, .refresh, .disconnect, .exitSample
+            .send, .discardDrafts, .refresh, .signOut, .exitSample
         ] + InboxSplit.allCases.map(MailCommand.inbox)
     }
 }

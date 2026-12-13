@@ -67,6 +67,8 @@ enum SampleMailbox {
 
     /// The sample account's own address, so replies and Reply All leave it out as they do for a real account.
     static let ownAddress = "sam@example.com"
+    /// The sample account's name, shown in Account settings.
+    static let ownName = "Sam"
     /// The From header on mail the sample account sends or drafts.
     static let owner = "Sam <sam@example.com>"
 

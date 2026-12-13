@@ -42,8 +42,8 @@ enum BrowserSignIn {
         try Task.checkCancellation()
         return (
             GoogleCredentials(
-                client: client, subject: token.subject,
-                email: profile.emailAddress, refreshToken: token.refresh), token.access
+                client: client, subject: token.subject, email: profile.emailAddress, refreshToken: token.refresh,
+                profile: token.profile ?? existing?.profile), token.access
         )
     }
 

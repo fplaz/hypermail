@@ -15,7 +15,7 @@ struct HypermailWindow: View {
     @FocusState var focus: Focus?
     @State var palette: Palette?
     @State var focusBeforePalette: Focus?
-    @State var confirmDisconnect = false
+    @State var confirmSignOut = false
     @State var showSettings = false
     @State var focusBeforeSettings: Focus?
     @State var discardRequest: DiscardRequest?
@@ -77,6 +77,8 @@ struct HypermailWindow: View {
             if open {
                 focus = .content
             } else {
+                // Signing out or leaving the sample inbox from Settings shouldn't leave it over the welcome screen.
+                if showSettings { closeSettings() }
                 palette = nil
                 compose.reset()
             }
@@ -104,8 +106,8 @@ struct HypermailWindow: View {
         }
         .onDisappear { compose.saveOpenDrafts() }
         .task(id: pendingFocus) { await applyPendingFocus() }
-        .confirmationDialog("Disconnect Gmail?", isPresented: $confirmDisconnect, titleVisibility: .visible) {
-            Button("Disconnect", role: .destructive) { Task { await store.disconnect() } }
+        .confirmationDialog("Sign Out?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+            Button("Sign Out", role: .destructive) { Task { await store.signOut() } }
         } message: {
             Text("Hypermail will remove its local mail cache and your account tokens from this Mac.")
         }
@@ -307,8 +309,8 @@ struct HypermailWindow: View {
                     .multilineTextAlignment(.center)
                     .lineSpacing(4)
             }
-            if store.isDisconnecting {
-                ProgressView("Disconnecting Gmail").controlSize(.small)
+            if store.isSigningOut {
+                ProgressView("Signing out").controlSize(.small)
             } else if store.isConnecting {
                 ProgressView("Signing in with Google…").controlSize(.small)
                 Button("Cancel sign-in") { store.cancelSignIn() }

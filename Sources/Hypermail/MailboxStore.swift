@@ -14,7 +14,7 @@ final class MailboxStore {
     private(set) var credentials: GoogleCredentials?
     private(set) var isDemo = false
     private(set) var isConnecting = false
-    private(set) var isDisconnecting = false
+    private(set) var isSigningOut = false
     private(set) var isSyncing = false
     private(set) var isLoadingPage = false
     private(set) var isSearching = false
@@ -35,6 +35,7 @@ final class MailboxStore {
 
     @ObservationIgnored private let cache = MailCache()
     @ObservationIgnored private var api: GmailAPI?
+    @ObservationIgnored private var session: GmailSession?
     @ObservationIgnored private var authTask: Task<Void, Never>?
     @ObservationIgnored private var cacheTask: Task<Void, Never>?
     @ObservationIgnored private var generation = UUID()
@@ -79,6 +80,16 @@ final class MailboxStore {
     /// The Gmail client for sending mail, or nil in the sample mailbox and while signed out.
     var gmail: GmailAPI? { needsReconnect ? nil : api }
     var ownAddress: String? { credentials?.email ?? (isDemo ? SampleMailbox.ownAddress : nil) }
+    /// The account Settings shows: the signed-in Google account, or the sample account.
+    var account: MailAccount? {
+        if let credentials { return credentials.account }
+        return isDemo ? MailAccount(email: SampleMailbox.ownAddress, name: SampleMailbox.ownName) : nil
+    }
+    /// Signed in, but without the name and photo, which needs a fresh sign-in for older accounts.
+    var isMissingProfile: Bool { credentials != nil && credentials?.profile == nil }
+    var canSignOut: Bool { credentials != nil && !isConnecting && !isApplying }
+    /// The sample inbox opened from the welcome screen can close; the dev preview always shows sample mail.
+    var canExitSample: Bool { credentials == nil && isDemo && !isSamplePreview }
     var canUndo: Bool { undoTitle != nil && !isApplying }
 
     func count(in split: InboxSplit) -> Int {
@@ -114,7 +125,7 @@ final class MailboxStore {
     }
 
     func signInWithGoogle() {
-        guard !isSamplePreview, !isMailboxOpen, !isConnecting, !isDisconnecting else { return }
+        guard !isSamplePreview, !isMailboxOpen, !isConnecting, !isSigningOut else { return }
         do {
             connect(try GoogleClient.configured())
         } catch {
@@ -130,7 +141,7 @@ final class MailboxStore {
     func cancelSignIn() { authTask?.cancel() }
 
     private func connect(_ client: GoogleClient) {
-        guard !isConnecting, !isDisconnecting else { return }
+        guard !isConnecting, !isSigningOut else { return }
         isConnecting = true
         notice = nil
         let kind = credentials == nil ? "new account" : "reconnect"
@@ -160,9 +171,9 @@ final class MailboxStore {
         }
     }
 
-    func disconnect() async {
-        guard let credentials, !isConnecting, !isApplying else { return }
-        Logger.auth.info("Disconnecting \(credentials.email, privacy: .private)")
+    func signOut() async {
+        guard let credentials, canSignOut else { return }
+        Logger.auth.info("Signing out \(credentials.email, privacy: .private)")
         do {
             try Keychain.remove("google-account")
         } catch {
@@ -172,8 +183,9 @@ final class MailboxStore {
         resetMailbox()
         self.credentials = nil
         api = nil
-        isDisconnecting = true
-        defer { isDisconnecting = false }
+        session = nil
+        isSigningOut = true
+        defer { isSigningOut = false }
         do { try Keychain.remove(snoozeKey(for: credentials)) } catch {
             report(error, fallback: "Hypermail couldn’t remove its local snoozes.", log: .keychain)
         }
@@ -182,14 +194,14 @@ final class MailboxStore {
         }
         do { try await GoogleOAuth().revoke(credentials.refreshToken) } catch {
             Logger.auth.error(
-                "Couldn’t revoke Google access while disconnecting: \(error.logSummary, privacy: .public)")
+                "Couldn’t revoke Google access while signing out: \(error.logSummary, privacy: .public)")
             notice = [notice, "Remove Hypermail’s access in your Google Account settings to finish revoking access."]
                 .compactMap { $0 }.joined(separator: " ")
         }
     }
 
     func openDemo() {
-        guard !isConnecting, !isDisconnecting, credentials == nil else { return }
+        guard !isConnecting, !isSigningOut, credentials == nil else { return }
         resetMailbox()
         isDemo = true
         threads = Dictionary(uniqueKeysWithValues: SampleMailbox.threads.map { ($0.id, $0) })
@@ -211,6 +223,7 @@ final class MailboxStore {
         self.credentials = credentials
         needsReconnect = false
         let session = GmailSession(credentials: credentials, access: access)
+        self.session = session
         api = GmailAPI { try await session.token() }
         let drafts = gmailDraftStorage()
 
@@ -250,6 +263,7 @@ final class MailboxStore {
         }
         guard generation == signIn else { return }
         await refresh()
+        Task { await loadMissingProfile(generation: signIn) }
         if let api {
             let fetched: [GmailLabel]
             do { fetched = try await api.labels() } catch {
@@ -260,6 +274,27 @@ final class MailboxStore {
             labels = fetched.filter { $0.type == "user" }.sorted {
                 $0.name.localizedStandardCompare($1.name) == .orderedAscending
             }
+        }
+    }
+
+    /// Fetches the name and photo for an account saved without them, if its token grants the profile scope.
+    /// Accounts that signed in before Hypermail asked for that scope keep working without them until they
+    /// sign in again.
+    private func loadMissingProfile(generation signIn: UUID) async {
+        guard generation == signIn, let session, credentials?.profile == nil, !needsReconnect else { return }
+        do {
+            let access = try await session.currentAccess()
+            guard access.grantsProfile else { return }
+            let info = try await GoogleOAuth().userInfo(accessToken: access.token)
+            guard generation == signIn, let current = credentials, current.profile == nil,
+                info.subject == current.subject, !info.profile.isEmpty
+            else { return }
+            let updated = current.with(profile: info.profile)
+            try Keychain.save(JSONEncoder().encode(updated), as: "google-account")
+            credentials = updated
+            Logger.auth.info("Saved the Google profile for \(updated.email, privacy: .private)")
+        } catch {
+            Logger.auth.notice("Couldn’t load the Google profile: \(error.logSummary, privacy: .public)")
         }
     }
 

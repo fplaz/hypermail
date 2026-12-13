@@ -69,12 +69,23 @@ public struct GoogleCredentials: Codable, Sendable {
     public let subject: String
     public let email: String
     public let refreshToken: String
+    /// Name and photo. Nil for accounts saved before Hypermail asked for the profile scope, so older saved
+    /// credentials still decode.
+    public let profile: GoogleProfile?
 
-    public init(client: GoogleClient, subject: String, email: String, refreshToken: String) {
+    public init(
+        client: GoogleClient, subject: String, email: String, refreshToken: String, profile: GoogleProfile? = nil
+    ) {
         self.client = client
         self.subject = subject
         self.email = email
         self.refreshToken = refreshToken
+        self.profile = profile
+    }
+
+    /// The same account with a newly fetched profile.
+    public func with(profile: GoogleProfile) -> Self {
+        Self(client: client, subject: subject, email: email, refreshToken: refreshToken, profile: profile)
     }
 }
 
@@ -108,7 +119,7 @@ public enum OAuthError: LocalizedError {
         case .browserUnavailable: return "Hypermail couldn’t open your default browser."
         case .callbackUnavailable: return "Hypermail couldn’t receive the browser sign-in on this Mac."
         case .timedOut: return "Google sign-in timed out. Try connecting again."
-        case .wrongAccount: return "Choose the Gmail account already connected to Hypermail, or disconnect it first."
+        case .wrongAccount: return "Choose the Gmail account already signed in to Hypermail, or sign out first."
         }
     }
 }
@@ -148,7 +159,9 @@ public enum OAuthCallback: Equatable, Sendable {
 
 public struct GoogleOAuth: Sendable {
     public static let gmailScope = "https://www.googleapis.com/auth/gmail.modify"
-    private let transport: HTTPTransport
+    /// Everything sign-in asks for: the OpenID identity, address, name and photo, and Gmail access.
+    public static let scope = "openid email profile " + gmailScope
+    let transport: HTTPTransport
 
     public init(transport: HTTPTransport = .ephemeral) { self.transport = transport }
 
@@ -159,7 +172,7 @@ public struct GoogleOAuth: Sendable {
         var components = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
         let fields = [
             "client_id": client.clientID, "redirect_uri": redirect.absoluteString,
-            "response_type": "code", "scope": "openid " + Self.gmailScope, "state": state, "nonce": nonce,
+            "response_type": "code", "scope": Self.scope, "state": state, "nonce": nonce,
             "code_challenge_method": "S256", "code_challenge": challenge,
             "prompt": loginHint == nil ? "select_account consent" : "consent",
             "access_type": "offline"
@@ -173,14 +186,14 @@ public struct GoogleOAuth: Sendable {
     public func exchange(
         client: GoogleClient, code: String, redirect: URL, verifier: String,
         nonce: String
-    ) async throws -> (access: Access, refresh: String, subject: String) {
+    ) async throws -> (access: Access, refresh: String, subject: String, profile: GoogleProfile?) {
         let response = try await token(
             client: client,
             fields: [
                 "code": code, "redirect_uri": redirect.absoluteString, "code_verifier": verifier,
                 "grant_type": "authorization_code"
             ])
-        if let scope = response.scope, !scope.split(separator: " ").contains(Substring(Self.gmailScope)) {
+        if response.scope != nil, !response.access.scopes.contains(Self.gmailScope) {
             Logger.oauth.error("Token exchange succeeded without the Gmail scope")
             throw OAuthError.missingPermission
         }
@@ -188,8 +201,8 @@ public struct GoogleOAuth: Sendable {
             Logger.oauth.error("Token exchange returned no refresh token")
             throw OAuthError.noRefreshToken
         }
-        let subject = try subject(from: response.idToken, client: client, nonce: nonce)
-        return (response.access, refresh, subject)
+        let identity = try identity(from: response.idToken, client: client, nonce: nonce)
+        return (response.access, refresh, identity.subject, identity.profile)
     }
 
     public func refresh(_ credentials: GoogleCredentials) async throws -> Access {
@@ -217,6 +230,8 @@ public struct GoogleOAuth: Sendable {
     public struct Access: Sendable {
         public let token: String
         public let expires: Date
+        /// The scopes Google granted this token. Empty when the response didn't list them.
+        public let scopes: Set<String>
     }
 
     private struct TokenResponse: Decodable {
@@ -226,7 +241,11 @@ public struct GoogleOAuth: Sendable {
         let refreshToken: String?
         let idToken: String?
 
-        var access: Access { Access(token: accessToken, expires: Date().addingTimeInterval(expiresIn)) }
+        var access: Access {
+            Access(
+                token: accessToken, expires: Date().addingTimeInterval(expiresIn),
+                scopes: Set((scope ?? "").split(separator: " ").map(String.init)))
+        }
     }
 
     private func token(client: GoogleClient, fields: [String: String]) async throws -> TokenResponse {
@@ -267,7 +286,10 @@ public struct GoogleOAuth: Sendable {
         }
     }
 
-    private func subject(from token: String?, client: GoogleClient, nonce: String) throws -> String {
+    /// The validated account ID from the ID token, plus the name and photo when the profile scope was granted.
+    private func identity(from token: String?, client: GoogleClient, nonce: String) throws -> (
+        subject: String, profile: GoogleProfile?
+    ) {
         struct Claims: Decodable {
             let iss: String
             let aud: String
@@ -275,6 +297,8 @@ public struct GoogleOAuth: Sendable {
             let sub: String
             let nonce: String
             let exp: Double
+            let name: String?
+            let picture: String?
         }
 
         // This token is received directly from Google's fixed TLS token endpoint, with redirects disabled.
@@ -290,7 +314,8 @@ public struct GoogleOAuth: Sendable {
             Logger.oauth.error("Google returned an ID token that failed validation")
             throw OAuthError.badIdentity
         }
-        return claims.sub
+        let profile = GoogleProfile(name: claims.name, picture: claims.picture)
+        return (claims.sub, profile.isEmpty ? nil : profile)
     }
 
     private static func form(_ fields: [String: String]) -> Data {
@@ -314,16 +339,19 @@ public actor GmailSession {
         self.oauth = oauth
     }
 
-    public func token() async throws -> String {
-        if let access, access.expires.timeIntervalSinceNow > 60 { return access.token }
-        if let refreshing { return try await refreshing.value.token }
+    public func token() async throws -> String { try await currentAccess().token }
+
+    /// A valid access token and the scopes it carries, refreshed first if it's about to expire.
+    public func currentAccess() async throws -> GoogleOAuth.Access {
+        if let access, access.expires.timeIntervalSinceNow > 60 { return access }
+        if let refreshing { return try await refreshing.value }
         let task = Task { [oauth, credentials] in try await oauth.refresh(credentials) }
         refreshing = task
         defer { refreshing = nil }
         do {
             let refreshed = try await task.value
             access = refreshed
-            return refreshed.token
+            return refreshed
         } catch {
             // The token endpoint already logged its status. This also covers transport failures.
             Logger.oauth.error("Access token refresh failed: \(error.logSummary, privacy: .public)")

@@ -70,7 +70,8 @@ struct GoogleTests {
         let redirect = try #require(URL(string: "http://127.0.0.1:8051/oauth/callback"))
         let expiry = Date().addingTimeInterval(3600).timeIntervalSince1970
         let claims = """
-            {"iss":"https://accounts.google.com","aud":"example.apps.googleusercontent.com","sub":"stable-id","nonce":"one-time","exp":\(expiry)}
+            {"iss":"https://accounts.google.com","aud":"example.apps.googleusercontent.com","sub":"stable-id","nonce":"one-time","exp":\(expiry),
+             "name":"Ada Lovelace","picture":"https://lh3.googleusercontent.com/a/photo=s96-c"}
             """
         let signedClaims = Base64URL.encode(Data(claims.utf8))
         let transport = HTTPTransport { request in
@@ -80,7 +81,7 @@ struct GoogleTests {
             #expect(body.contains("client_secret=test%2Bvalue"))
             let payload = """
                 {"access_token":"test-token","refresh_token":"test-refresh","expires_in":3600,"id_token":"header.\(signedClaims).signature",
-                 "scope":"openid https://www.googleapis.com/auth/gmail.modify"}
+                 "scope":"openid https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/gmail.modify"}
                 """
             return try Self.response(request, json: payload)
         }
@@ -93,7 +94,9 @@ struct GoogleTests {
         #expect(query?.first { $0.name == "client_id" }?.value == client.clientID)
         #expect(query?.first { $0.name == "client_secret" } == nil)
         #expect(query?.first { $0.name == "redirect_uri" }?.value == redirect.absoluteString)
-        #expect(query?.first { $0.name == "scope" }?.value == "openid https://www.googleapis.com/auth/gmail.modify")
+        #expect(
+            query?.first { $0.name == "scope" }?.value
+                == "openid email profile https://www.googleapis.com/auth/gmail.modify")
         #expect(query?.first { $0.name == "access_type" }?.value == "offline")
         #expect(query?.first { $0.name == "prompt" }?.value == "select_account consent")
         #expect(query?.first { $0.name == "state" }?.value == "test-state")
@@ -108,6 +111,9 @@ struct GoogleTests {
             client: client, code: "once", redirect: redirect,
             verifier: "test-verifier", nonce: "one-time")
         #expect(token.subject == "stable-id")
+        #expect(token.profile?.name == "Ada Lovelace")
+        #expect(token.profile?.picture?.absoluteString == "https://lh3.googleusercontent.com/a/photo=s96-c")
+        #expect(token.access.grantsProfile)
 
         await #expect(throws: OAuthError.badIdentity, "An ID token with the wrong nonce was accepted.") {
             try await oauth.exchange(

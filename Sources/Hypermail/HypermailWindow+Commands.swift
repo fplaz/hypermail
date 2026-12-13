@@ -80,10 +80,10 @@ extension HypermailWindow {
         }
         if store.credentials != nil {
             items.append(PaletteCommand("Refresh Gmail", icon: "arrow.clockwise", key: "⇧⌘N") { perform(.refresh) })
-            if canPerform(.disconnect) {
+            if canPerform(.signOut) {
                 items.append(
-                    PaletteCommand("Disconnect Gmail…", icon: "person.crop.circle.badge.minus") {
-                        perform(.disconnect)
+                    PaletteCommand("Sign Out…", icon: "person.crop.circle.badge.minus") {
+                        perform(.signOut)
                     })
             }
         } else if canPerform(.exitSample) {
@@ -114,11 +114,11 @@ extension HypermailWindow {
     private func canPerform(_ command: MailCommand) -> Bool {
         guard !showSettings else { return false }
         if command == .settings {
-            return palette == nil && snoozingThread == nil && !confirmDisconnect && discardRequest == nil
+            return palette == nil && snoozingThread == nil && !confirmSignOut && discardRequest == nil
         }
         guard store.isMailboxOpen else { return false }
-        if command == .palette { return snoozingThread == nil && !confirmDisconnect }
-        guard palette == nil, snoozingThread == nil, !confirmDisconnect, discardRequest == nil else { return false }
+        if command == .palette { return snoozingThread == nil && !confirmSignOut }
+        guard palette == nil, snoozingThread == nil, !confirmSignOut, discardRequest == nil else { return false }
         // While typing a draft, only commands about drafts run. The rest would act on mail behind it.
         let draftCommands: Set<MailCommand> = [.newMessage, .reply, .replyAll, .send, .refresh]
         if isEditingDraft, !draftCommands.contains(command) { return false }
@@ -137,8 +137,8 @@ extension HypermailWindow {
         case .send: return sendTarget.map { !compose.isSending($0) } ?? false
         case .discardDrafts: return !draftTargets.isEmpty
         case .refresh: return store.credentials != nil && !store.isSyncing
-        case .disconnect: return store.credentials != nil && !store.isConnecting && !store.isApplying
-        case .exitSample: return store.credentials == nil && store.isDemo && !store.isSamplePreview
+        case .signOut: return store.canSignOut
+        case .exitSample: return store.canExitSample
         }
     }
 
@@ -182,7 +182,7 @@ extension HypermailWindow {
         case .send: if let target = sendTarget { send(target) }
         case .discardDrafts: requestDiscardDrafts()
         case .refresh: Task { await store.refresh() }
-        case .disconnect: confirmDisconnect = true
+        case .signOut: confirmSignOut = true
         case .exitSample: store.closeDemo()
         case .inbox(let split): go(to: .inbox(split))
         }
@@ -228,9 +228,16 @@ extension HypermailWindow {
                 .transition(.mailModalPanel)
             }
             if showSettings {
-                HypermailSettings(close: closeSettings)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .transition(.mailModalPanel)
+                HypermailSettings(
+                    store: store, isConfirmingSignOut: confirmSignOut, close: closeSettings,
+                    signOut: { confirmSignOut = true },
+                    exitSample: {
+                        closeSettings()
+                        perform(.exitSample)
+                    }
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .transition(.mailModalPanel)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

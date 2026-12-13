@@ -75,7 +75,7 @@ private struct HypermailCommands: Commands {
             if mail?.canPerform(.exitSample) == true {
                 item("Exit Sample Inbox", .exitSample)
             } else {
-                item("Disconnect Gmail…", .disconnect)
+                item("Sign Out…", .signOut)
             }
         }
         CommandMenu("Message") {

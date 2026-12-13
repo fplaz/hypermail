@@ -4,10 +4,15 @@ import SwiftUI
 import HypermailCore
 #endif
 
-/// The in-app Settings pane, shown over the mailbox like the command palette: keyboard shortcut reference and
-/// appearance options.
+/// The in-app Settings pane, shown over the mailbox like the command palette: the signed-in account, keyboard
+/// shortcut reference, and appearance options.
 struct HypermailSettings: View {
+    let store: MailboxStore
+    /// True while the window's sign-out confirmation is up, so the panel can take focus back if it's canceled.
+    let isConfirmingSignOut: Bool
     let close: () -> Void
+    let signOut: () -> Void
+    let exitSample: () -> Void
     @Environment(\.colorScheme) private var scheme
     @AppStorage("appearance.colorScheme") private var colorScheme: MailColorScheme = .system
     @AppStorage("appearance.fontSize") private var fontSize: MailFontSize = .medium
@@ -16,11 +21,13 @@ struct HypermailSettings: View {
     @FocusState private var panelFocused: Bool
 
     private enum Pane: String, CaseIterable {
-        case commands = "Commands"
+        case account = "Account"
         case appearance = "Appearance"
+        case commands = "Commands"
 
         var symbol: String {
             switch self {
+            case .account: "person.crop.circle"
             case .commands: "keyboard"
             case .appearance: "circle.lefthalf.filled"
             }
@@ -63,6 +70,9 @@ struct HypermailSettings: View {
         .focused($panelFocused)
         .onKeyPress(phases: .down) { jumpToSection($0) }
         .onAppear { panelFocused = true }
+        .onChange(of: isConfirmingSignOut) { _, confirming in
+            if !confirming { panelFocused = true }
+        }
     }
 
     /// Switches section on a bare digit key. Only runs while the panel itself has focus, so a focused text
@@ -130,6 +140,7 @@ struct HypermailSettings: View {
             ScrollView {
                 Group {
                     switch section {
+                    case .account: AccountSettings(store: store, signOut: signOut, exitSample: exitSample)
                     case .commands: shortcutList
                     case .appearance:
                         AppearanceSettings(colorScheme: $colorScheme, fontSize: $fontSize, fontFamily: $fontFamily)
