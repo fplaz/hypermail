@@ -82,7 +82,7 @@ private struct HypermailCommands: Commands {
             item("Reply", .reply, key: "r")
             item("Reply All", .replyAll, key: "r", modifiers: [.command, .shift])
             item("Send", .send, key: .return)
-            item((mail?.draftCount ?? 0) > 1 ? "Discard Drafts…" : "Discard Draft…", .discardDrafts)
+            item((mail?.draftCount ?? 0) > 1 ? "Discard Drafts" : "Discard Draft", .discardDrafts)
             Divider()
             item("Mark Done", .done, key: "e")
             item("Mark Not Done", .notDone, key: "e", modifiers: [.command, .shift])

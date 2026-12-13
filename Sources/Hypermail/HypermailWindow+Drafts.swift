@@ -20,10 +20,13 @@ extension HypermailWindow {
         return compose.threadsWithDrafts(candidates)
     }
 
-    func requestDiscardDrafts() {
+    /// Discard Drafts (D): deletes the drafts in `draftTargets` straight away, without asking.
+    func discardTargetDrafts() {
         let targets = draftTargets
         guard !targets.isEmpty else { return }
-        discardRequest = .drafts(targets)
+        // Run from the palette while typing, the discarded editor may be the one focus returned to.
+        if isEditingDraft { focusMailbox() }
+        Task { await compose.discardDrafts(in: targets) }
     }
 
     /// Opens a row: a conversation in the reader, or a new message's draft in the pane.

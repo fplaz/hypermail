@@ -34,7 +34,7 @@ extension HypermailWindow {
             PaletteCommand(CommandTitle.search, icon: "magnifyingglass", key: "/") { perform(.search) },
             PaletteCommand(CommandTitle.goTo, icon: "arrow.turn.down.right", key: "G") { perform(.goTo) },
             PaletteCommand(CommandTitle.settings, icon: "gearshape", key: "T") { perform(.settings) },
-            PaletteCommand(CommandTitle.newMessage, icon: "square.and.pencil", key: "N") { perform(.newMessage) }
+            PaletteCommand(CommandTitle.newMessage, icon: "square.and.pencil", key: "C") { perform(.newMessage) }
         ]
         if store.canPerform(.done) {
             items.insert(
@@ -69,12 +69,14 @@ extension HypermailWindow {
                 PaletteCommand(CommandTitle.replyAll, icon: "arrowshape.turn.up.left.2", key: "A") {
                     perform(.replyAll)
                 })
-            // Back, Next and Previous stay off the palette; Esc, O, P and the Go menu cover them.
+            // Back, Next and Previous stay off the palette; Esc, N, P and the Go menu cover them.
         }
         let drafts = draftTargets.count
         if drafts > 0 {
             items.append(
-                PaletteCommand(drafts == 1 ? CommandTitle.discardDraft : CommandTitle.discardDrafts, icon: "trash") {
+                PaletteCommand(
+                    drafts == 1 ? CommandTitle.discardDraft : CommandTitle.discardDrafts, icon: "trash", key: "D"
+                ) {
                     perform(.discardDrafts)
                 })
         }
@@ -180,7 +182,7 @@ extension HypermailWindow {
         case .collapseAll: expandedMessages.removeAll()
         case .reply, .replyAll: reply(all: command == .replyAll)
         case .send: if let target = sendTarget { send(target) }
-        case .discardDrafts: requestDiscardDrafts()
+        case .discardDrafts: discardTargetDrafts()
         case .refresh: Task { await store.refresh() }
         case .signOut: confirmSignOut = true
         case .exitSample: store.closeDemo()
@@ -305,7 +307,7 @@ extension HypermailWindow {
         }
         let key = press.characters.lowercased()
         let shift = press.modifiers.contains(.shift)
-        if press.phase == .repeat, !["l", "p"].contains(key) { return .ignored }
+        if press.phase == .repeat, !["n", "p"].contains(key) { return .ignored }
         if press.key == .space, !shift {
             if let thread = store.currentThread {
                 let id = thread.conversation.first { $0.id == activeMessage }?.id ?? thread.initialMessageID
@@ -321,9 +323,10 @@ extension HypermailWindow {
         case "/": perform(.search)
         case "g": perform(.goTo)
         case "t": perform(.settings)
-        case "l" where reading: perform(.next)
+        case "n" where reading: perform(.next)
         case "p" where reading: perform(.previous)
-        case "n" where !shift: perform(.newMessage)
+        case "c" where !shift: perform(.newMessage)
+        case "d": perform(.discardDrafts)
         case "e": perform(shift ? .notDone : .done)
         case "u": perform(reading ? .markUnreadAndReturn : .toggleRead)
         case "h": perform(.snooze)
@@ -331,8 +334,7 @@ extension HypermailWindow {
         case "z": perform(.undo)
         case "r" where reading: perform(.reply)
         case "a" where reading: perform(.replyAll)
-        case "x" where reading: perform(.expandAll)
-        case "c" where reading: perform(.collapseAll)
+        case "x" where reading: perform(allMessagesExpanded ? .collapseAll : .expandAll)
         default: return .ignored
         }
         return .handled
@@ -343,6 +345,12 @@ extension HypermailWindow {
         expandedMessages.insert(id)
         if activeMessage != id { replyScrollRequest += 1 }
         activeMessage = id
+    }
+
+    /// Whether every message in the open conversation is expanded, so X collapses them instead.
+    private var allMessagesExpanded: Bool {
+        guard let thread = store.currentThread else { return false }
+        return thread.conversation.allSatisfy { expandedMessages.contains($0.id) }
     }
 
     func toggleMessage(_ id: String) {

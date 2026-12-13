@@ -13,14 +13,11 @@ extension HypermailWindow {
         case message
         /// A reply's trash button.
         case reply(threadID: String)
-        /// Discard Drafts, for these conversations.
-        case drafts([String])
 
         var title: String {
             switch self {
             case .closeMessage: "Save this message as a draft?"
             case .message, .reply: "Discard this draft?"
-            case .drafts(let ids): ids.count == 1 ? "Discard this draft?" : "Discard \(ids.count) drafts?"
             }
         }
 
@@ -28,7 +25,6 @@ extension HypermailWindow {
             switch self {
             case .closeMessage: "You can finish it later from Drafts."
             case .message, .reply: "Your draft will be deleted."
-            case .drafts(let ids): ids.count == 1 ? "The draft will be deleted." : "The drafts will be deleted."
             }
         }
     }
@@ -68,9 +64,6 @@ extension HypermailWindow {
         case .message, .reply:
             Button("Discard", role: .destructive) { discard(request) }
             Button("Keep Editing", role: .cancel) { keepEditing(request) }
-        case .drafts:
-            Button("Discard", role: .destructive) { discard(request) }
-            Button("Cancel", role: .cancel) { keepEditing(request) }
         }
     }
 
@@ -205,10 +198,6 @@ extension HypermailWindow {
         case .reply(let threadID):
             compose.discardReply(in: threadID)
             focusMailbox()
-        case .drafts(let threadIDs):
-            // Run from the palette while typing, the discarded editor may be the one focus returned to.
-            if isEditingDraft { focusMailbox() }
-            Task { await compose.discardDrafts(in: threadIDs) }
         }
     }
 
@@ -217,7 +206,6 @@ extension HypermailWindow {
         switch request {
         case .closeMessage, .message: pendingFocus = .compose(.body)
         case .reply: pendingFocus = .reply(.body)
-        case .drafts: break
         }
     }
 

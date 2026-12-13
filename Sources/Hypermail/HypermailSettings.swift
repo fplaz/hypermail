@@ -169,9 +169,8 @@ struct HypermailSettings: View {
             shortcutSection("Within a thread") {
                 shortcut("Navigate replies", "↑  /  ↓")
                 shortcut("Expand or collapse reply", "Space")
-                shortcut("Expand all replies", "X")
-                shortcut("Collapse all replies", "C")
-                shortcut("Next conversation", "L", "⌥⌘↓")
+                shortcut("Expand or collapse all replies", "X")
+                shortcut("Next conversation", "N", "⌥⌘↓")
                 shortcut("Previous conversation", "P", "⌥⌘↑")
                 shortcut("Mark unread and return to inbox", "U")
                 shortcut(CommandTitle.reply, "R", "⌘R")
@@ -179,10 +178,11 @@ struct HypermailSettings: View {
                 shortcut("Back to list", "Esc", "⌘[")
             }
             shortcutSection("Writing") {
-                shortcut(CommandTitle.newMessage, "N", "⌘N")
+                shortcut(CommandTitle.newMessage, "C", "⌘N")
                 shortcut(CommandTitle.send, "⌘↩")
                 shortcut(CommandTitle.closeMessage, "Esc")
                 shortcut(CommandTitle.closeReply, "Esc")
+                shortcut(CommandTitle.discardDrafts, "D")
             }
             shortcutSection(CommandTitle.settings) {
                 shortcut("Jump to section", Pane.digitRange)
